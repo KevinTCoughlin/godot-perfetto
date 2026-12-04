@@ -17,6 +17,9 @@ const TIMEOUT_MSEC := 30_000
 ## Long enough for the game to fill the buffer more than once.
 const RECORD_SECONDS := 4.0
 const BUFFER_KB := 2048
+## Set PERFETTO_TEST_ATTACH=1 to wait for a game started elsewhere, such as on
+## a phone, instead of starting one: see "Testing" in the README.
+var _attach := OS.get_environment("PERFETTO_TEST_ATTACH") == "1"
 
 var _failures: PackedStringArray = []
 var _server := TCPServer.new()
@@ -45,21 +48,24 @@ func _check(ok: bool, what: String) -> bool:
 func _run() -> void:
 	if not _check(_server.listen(PORT, "127.0.0.1") == OK, "listen on %d" % PORT):
 		return
-	_game_pid = (
-		OS
-		. create_process(
-			OS.get_executable_path(),
-			[
-				"--headless",
-				"--path",
-				ProjectSettings.globalize_path("res://"),
-				"--remote-debug",
-				"tcp://127.0.0.1:%d" % PORT,
-				"--script",
-				"res://tests/debugger_game.gd",
-			]
+	if _attach:
+		print("debugger test: waiting for a game on tcp://127.0.0.1:%d" % PORT)
+	else:
+		_game_pid = (
+			OS
+			. create_process(
+				OS.get_executable_path(),
+				[
+					"--headless",
+					"--path",
+					ProjectSettings.globalize_path("res://"),
+					"--remote-debug",
+					"tcp://127.0.0.1:%d" % PORT,
+					"--script",
+					"res://tests/debugger_game.gd",
+				]
+			)
 		)
-	)
 	var deadline := Time.get_ticks_msec() + TIMEOUT_MSEC
 	while not _server.is_connection_available() and Time.get_ticks_msec() < deadline:
 		await process_frame
@@ -112,7 +118,7 @@ func _run() -> void:
 				_check(false, "a state before the trace: %s" % [message[1]])
 				return
 	_check(expected == trace.size(), "%d bytes announced, %d received" % [expected, trace.size()])
-	_check(chunks > 1, "the trace came in more than one piece (%d)" % chunks)
+	_check(_attach or chunks > 1, "the trace came in more than one piece (%d)" % chunks)
 	state = (await _receive(["state"]))[1]
 	_check(state[0] == false and state[3] == OK, "stopped: %s" % [state])
 	state = await _ask("stop")

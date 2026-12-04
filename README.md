@@ -48,7 +48,11 @@ both).
 1. Build the library (below) or copy a built `addons/perfetto_trace/` folder
    into your project.
 2. That is all: the extension registers an engine singleton, `PerfettoTrace`.
-   There is no plugin to enable and no autoload.
+   Nothing has to be enabled.
+
+The **Perfetto Trace** plugin (Project Settings, Plugins) is optional. It adds
+a [Perfetto tab](#recording-a-trace) to the editor's Debugger panel and the
+`Trace` autoload described next.
 
 ### A game that also runs elsewhere
 
@@ -180,7 +184,9 @@ project: the Debugger panel has a **Perfetto** tab.
   browser: the page reads the trace from this machine and uploads nothing.
   **Show in File Manager** is there for everything else.
 
-It needs a debug build (a release export has no debugger connection), and it
+It needs a debug build (a release export has no debugger connection; on a
+phone, the Internet permission too, which the editor's one-click deploy adds
+when "Deploy with Remote Debug" is on), and it
 is a recording inside the game: on Android, a system trace from
 `scripts/record_android.sh` is still the one with scheduler and frame data.
 While the tab is recording, the game's own `stop_recording()` returns
@@ -264,8 +270,13 @@ set `WINDOWS_ARCH=ARM64` to build for Windows on Arm.
 `scripts/package.sh VERSION` packs the addon folder, the libraries built so
 far and the licenses of what they contain into `dist/godot-perfetto-VERSION.zip`.
 The `Package` workflow does the same for every library the addon names (Linux
-and Windows on x86_64 and arm64, Android arm64 and x86_64, macOS universal) and, on a `v*` tag, attaches the
-zip to a draft release.
+and Windows on x86_64 and arm64, Android arm64 and x86_64, macOS universal),
+then tries the zip the way a download is used: `scripts/smoke_zip.sh ZIP`
+unpacks it into a new, empty project with the plugin enabled, opens that in a
+headless editor and records a trace from a script, on Godot 4.4.1 and 4.7.2.
+On a `v*` tag the workflow also checks the tag against `plugin.cfg` and
+attaches the zip to a draft release, with that version's section of
+`CHANGELOG.md` as its notes.
 
 ## Demo
 
@@ -321,9 +332,21 @@ with a debug key) on both phones put the same slices and counters in a system
 trace.
 
 The Perfetto tab was loaded in a headless editor (it is added to the debugger
-session without errors) and its controls are driven by the tests. Nobody has
-clicked it in the editor's window yet, or opened a trace in a browser from it,
-or used it against a phone.
+session without errors) and its controls are driven by the tests, on a
+desktop and against the demo on the Pixel 10 over `adb reverse`: four seconds
+recorded from the tab's controls came back with the demo's slices and monitor
+counters at 60 frames a second. Nobody has clicked it in the editor's window
+yet, or opened a trace in a browser from it.
+
+To repeat the phone check, give the demo a debug export with the Internet
+permission and remote debug to `tcp://127.0.0.1:6117` (the editor's one-click
+deploy does both, to its own port), then:
+
+```bash
+adb reverse tcp:6117 tcp:6117
+PERFETTO_TEST_ATTACH=1 godot --headless --path . --script res://tests/debugger_test.gd
+# start the game on the phone within 30 seconds
+```
 
 Not tested: the class reference showing in the editor's help (it is compiled
 into the editor library; nothing looks at the help page), Godot versions other

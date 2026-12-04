@@ -42,7 +42,8 @@ Nothing has been released yet. The first release will contain:
 - `scripts/summarize.py`: slice statistics, counter ranges and the worst
   frames, from the terminal.
 - `scripts/build.sh`, `scripts/package.sh` and a `Package` workflow that
-  builds every library into one zip.
+  builds every library into one zip, and tries that zip in a new project
+  (`scripts/smoke_zip.sh`).
 
 ### Platforms
 

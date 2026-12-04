@@ -23,10 +23,7 @@ class-load-variable-name: (([A-Z][a-z0-9]*)+|_?[a-z][a-z0-9]*(_[a-z0-9]+)*)
 class-name: ([A-Z][a-z0-9]*)+
 class-variable-name: _?[a-z][a-z0-9]*(_[a-z0-9]+)*
 comparison-with-itself: null
-# Deviation: also accept PascalCase. The test files alias the facade script as
-# `const Facade := DesktopServicesTestCase.FACADE_SCRIPT` so its enums read as
-# `Facade.Response.SUCCESS`; a constant naming a script is a type, and is named
-# like one (the same rule gdlint already applies to preload constants).
+# Deviation: also accept PascalCase, for a constant that names a script.
 constant-name: (([A-Z][a-z0-9]*)+|_?[A-Z][A-Z0-9]*(_[A-Z0-9]+)*)
 disable: []
 duplicated-load: null
@@ -40,15 +37,14 @@ function-argument-name: _?[a-z][a-z0-9]*(_[a-z0-9]+)*
 function-arguments-number: 10
 function-name: (_on_([A-Z][a-z0-9]*)+(_[a-z0-9]+)*|_?[a-z][a-z0-9]*(_[a-z0-9]+)*)
 function-preload-variable-name: ([A-Z][a-z0-9]*)+
-function-variable-name: '[a-z][a-z0-9]*(_[a-z0-9]+)*'
+# Deviation: a leading underscore is allowed. `var _scope = PerfettoTrace.scope()`
+# is held, never read, and Godot warns about an unused variable named otherwise.
+function-variable-name: '_?[a-z][a-z0-9]*(_[a-z0-9]+)*'
 load-constant-name: (([A-Z][a-z0-9]*)+|_?[A-Z][A-Z0-9]*(_[A-Z0-9]+)*)
 loop-variable-name: _?[a-z][a-z0-9]*(_[a-z0-9]+)*
 max-file-lines: 1000
 max-line-length: 100
-# Deviation from 20: DesktopServicesMockBackend implements the whole backend
-# contract (one public method per portal operation) plus its test drivers, so
-# its public surface is fixed by the contract rather than by poor cohesion.
-max-public-methods: 30
+max-public-methods: 20
 max-returns: 6
 mixed-tabs-and-spaces: null
 no-elif-return: null

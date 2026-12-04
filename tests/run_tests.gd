@@ -13,10 +13,13 @@ extends SceneTree
 const TRACE_PATH := "user://test.perfetto-trace"
 
 var _failures: PackedStringArray = []
+## A script error ends _run() early without failing anything.
+var _finished := false
 
 
 func _initialize() -> void:
 	_run()
+	_check(_finished, "the test script stopped early: see the script error above")
 	for failure in _failures:
 		push_error(failure)
 	if _failures.is_empty():
@@ -74,6 +77,34 @@ func _run() -> void:
 	)
 	worker.wait_to_finish()
 
+	_scoped(trace, true)
+	_scoped(trace, false)
+	var closed: Object = trace.scope("closed_early")
+	_check(closed != null and closed.is_open(), "a scope is open while recording")
+	closed.close()
+	_check(not closed.is_open(), "a closed scope is not open")
+	closed.close()
+	closed = null
+
+	# A slice on a track of its own, opened here and closed by a worker.
+	trace.begin_on("loading", "level_1", {"chunks": 4})
+	trace.instant_on("loading", "chunk_ready", {"index": 0})
+	var loader := Thread.new()
+	loader.start(func() -> void: trace.end_on("loading"))
+	loader.wait_to_finish()
+	# Two that overlap, told apart by id.
+	trace.begin_on("download", "a.pck", {}, 1)
+	trace.begin_on("download", "b.pck", {}, 2)
+	trace.end_on("download", 1)
+	trace.end_on("download", 2)
+
+	# One sample of each of Godot's monitors, as counters.
+	var monitors: Node = preload("res://addons/perfetto_trace/perfetto_monitors.gd").new()
+	monitors.monitors = {Performance.OBJECT_COUNT: "godot.objects"}
+	root.add_child(monitors)
+	monitors.sample()
+	monitors.free()
+
 	_check(trace.stop_recording() == OK, "stop")
 	_check(not trace.is_recording(), "not recording after stop")
 	_check(trace.is_enabled() == system_session, "enabled after stop only by a system session")
@@ -84,5 +115,18 @@ func _run() -> void:
 	# Dropped again, and a second recording starts clean.
 	if not system_session:
 		trace.instant("after_recording")
+		trace.begin_on("loading", "after_recording")
+		trace.end_on("loading")
+		_check(trace.scope("after_recording") == null, "no scope object with nothing recording")
 	_check(trace.start_recording("user://second.perfetto-trace") == OK, "a second recording starts")
 	_check(trace.stop_recording() == OK, "and stops")
+	_finished = true
+
+
+## The scope ends when this function returns, by either path.
+func _scoped(trace: Object, early: bool) -> void:
+	var _scope: Object = trace.scope("scoped", {"early": early})
+	if early:
+		return
+	trace.begin("scoped_inner")
+	trace.end()

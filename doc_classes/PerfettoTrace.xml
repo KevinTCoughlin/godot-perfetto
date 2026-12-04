@@ -1,0 +1,130 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="PerfettoTrace" inherits="Object" api_type="extension" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="https://raw.githubusercontent.com/godotengine/godot/master/doc/class.xsd">
+	<brief_description>
+		Writes the game's own events into a Perfetto trace.
+	</brief_description>
+	<description>
+		An engine singleton that records slices, instants and counters in the [code]game[/code] category through the Perfetto SDK.
+		The events go to whichever tracing session asks for them: an in-process recording started with [method start_recording], or, on Android and Linux, the system tracing service, where they sit beside the scheduler and the frame timeline.
+		[codeblock]
+		PerfettoTrace.begin("spawn_wave", {"enemies": 40})
+		spawn_wave()
+		PerfettoTrace.end()
+		PerfettoTrace.counter("enemies", enemies.size())
+		[/codeblock]
+		Every method may be called from any thread. While no session is recording, an event costs one check and is dropped.
+		On a platform with no library the singleton does not exist: check [code]Engine.has_singleton("PerfettoTrace")[/code] in code that runs everywhere.
+	</description>
+	<tutorials>
+		<link title="Project page: recording and reading a trace">https://github.com/KevinTCoughlin/godot-perfetto</link>
+	</tutorials>
+	<methods>
+		<method name="begin">
+			<return type="void" />
+			<param index="0" name="name" type="String" />
+			<param index="1" name="args" type="Dictionary" default="{}" />
+			<description>
+				Opens a slice named [param name] on the calling thread. [param args] show as the slice's arguments: [bool], [int] and [float] values keep their type, anything else is written as its text. Close it with [method end] on the same thread.
+			</description>
+		</method>
+		<method name="begin_on">
+			<return type="void" />
+			<param index="0" name="track" type="String" />
+			<param index="1" name="name" type="String" />
+			<param index="2" name="args" type="Dictionary" default="{}" />
+			<param index="3" name="id" type="int" default="0" />
+			<description>
+				Opens a slice on the process-wide track [param track] instead of on a thread: for work that spans frames or threads, such as a level load or a request. Close it with [method end_on], from any thread.
+				Slices on one track must nest. Give slices that overlap (two downloads at once) different [param id]s; each id is a track of its own under the same name.
+			</description>
+		</method>
+		<method name="counter">
+			<return type="void" />
+			<param index="0" name="name" type="String" />
+			<param index="1" name="value" type="float" />
+			<description>
+				Writes one sample of the process-wide counter track [param name].
+			</description>
+		</method>
+		<method name="end">
+			<return type="void" />
+			<description>
+				Closes the calling thread's innermost open slice.
+			</description>
+		</method>
+		<method name="end_on">
+			<return type="void" />
+			<param index="0" name="track" type="String" />
+			<param index="1" name="id" type="int" default="0" />
+			<description>
+				Closes the innermost open slice of the track [param track] with that [param id].
+			</description>
+		</method>
+		<method name="get_sdk_version" qualifiers="const">
+			<return type="String" />
+			<description>
+				Returns the Perfetto SDK release the library was built with, such as [code]v59.1[/code].
+			</description>
+		</method>
+		<method name="has_system_backend" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] if this build also offers its events to the system tracing service (Android and Linux).
+			</description>
+		</method>
+		<method name="instant">
+			<return type="void" />
+			<param index="0" name="name" type="String" />
+			<param index="1" name="args" type="Dictionary" default="{}" />
+			<description>
+				Marks a point in time on the calling thread. [param args] as in [method begin].
+			</description>
+		</method>
+		<method name="instant_on">
+			<return type="void" />
+			<param index="0" name="track" type="String" />
+			<param index="1" name="name" type="String" />
+			<param index="2" name="args" type="Dictionary" default="{}" />
+			<param index="3" name="id" type="int" default="0" />
+			<description>
+				Marks a point in time on the track [param track]. See [method begin_on].
+			</description>
+		</method>
+		<method name="is_enabled" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] while any session is recording the [code]game[/code] category. Check it before building a name or arguments that are expensive to make.
+			</description>
+		</method>
+		<method name="is_recording" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] while a recording started by [method start_recording] is running.
+			</description>
+		</method>
+		<method name="scope">
+			<return type="PerfettoScope" />
+			<param index="0" name="name" type="String" />
+			<param index="1" name="args" type="Dictionary" default="{}" />
+			<description>
+				Opens a slice that ends when the returned [PerfettoScope] is released. Keep it in a local variable and the slice lasts until the function returns.
+				Returns [code]null[/code], and allocates nothing, while no session is recording.
+			</description>
+		</method>
+		<method name="start_recording">
+			<return type="int" enum="Error" />
+			<param index="0" name="path" type="String" />
+			<param index="1" name="buffer_kb" type="int" default="16384" />
+			<description>
+				Starts an in-process recording of the game's events into a ring buffer of [param buffer_kb] KiB (64 to 1048576), to be written to [param path] by [method stop_recording]. [code]user://[/code] paths work. A recording longer than the buffer keeps its most recent events.
+				Returns [constant ERR_ALREADY_IN_USE] if one is running and [constant ERR_INVALID_PARAMETER] for an empty path or a buffer size out of range.
+			</description>
+		</method>
+		<method name="stop_recording">
+			<return type="int" enum="Error" />
+			<description>
+				Stops the recording and writes the trace file, which opens at [url=https://ui.perfetto.dev]ui.perfetto.dev[/url]. Returns [constant ERR_DOES_NOT_EXIST] if no recording is running, or the error from writing the file.
+			</description>
+		</method>
+	</methods>
+</class>

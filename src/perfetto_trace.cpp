@@ -66,6 +66,12 @@ void add_args(perfetto::EventContext &p_ctx, const Dictionary &p_args) {
 	}
 }
 
+/// The process-wide track `p_track`, told apart from others of that name by
+/// `p_id`.
+perfetto::NamedTrack named_track(const CharString &p_track, int64_t p_id) {
+	return perfetto::NamedTrack(dynamic(p_track), static_cast<uint64_t>(p_id));
+}
+
 } // namespace
 
 void initialize_tracing() {
@@ -120,6 +126,72 @@ void PerfettoTrace::begin(const String &p_name, const Dictionary &p_args) {
 
 void PerfettoTrace::end() {
 	TRACE_EVENT_END("game");
+}
+
+Ref<PerfettoScope> PerfettoTrace::scope(const String &p_name, const Dictionary &p_args) {
+	if (!TRACE_EVENT_CATEGORY_ENABLED("game")) {
+		return Ref<PerfettoScope>();
+	}
+	begin(p_name, p_args);
+	PerfettoScope *opened = memnew(PerfettoScope);
+	opened->open = true;
+	return Ref<PerfettoScope>(opened);
+}
+
+PerfettoScope::~PerfettoScope() {
+	close();
+}
+
+void PerfettoScope::close() {
+	if (open) {
+		open = false;
+		TRACE_EVENT_END("game");
+	}
+}
+
+bool PerfettoScope::is_open() const {
+	return open;
+}
+
+void PerfettoScope::_bind_methods() {
+	ClassDB::bind_method(D_METHOD("close"), &PerfettoScope::close);
+	ClassDB::bind_method(D_METHOD("is_open"), &PerfettoScope::is_open);
+}
+
+void PerfettoTrace::begin_on(const String &p_track, const String &p_name, const Dictionary &p_args, int64_t p_id) {
+	if (!TRACE_EVENT_CATEGORY_ENABLED("game")) {
+		return;
+	}
+	const CharString track = p_track.utf8();
+	const CharString name = p_name.utf8();
+	if (p_args.is_empty()) {
+		TRACE_EVENT_BEGIN("game", dynamic(name), named_track(track, p_id));
+	} else {
+		TRACE_EVENT_BEGIN("game", dynamic(name), named_track(track, p_id),
+				[&p_args](perfetto::EventContext ctx) { add_args(ctx, p_args); });
+	}
+}
+
+void PerfettoTrace::end_on(const String &p_track, int64_t p_id) {
+	if (!TRACE_EVENT_CATEGORY_ENABLED("game")) {
+		return;
+	}
+	const CharString track = p_track.utf8();
+	TRACE_EVENT_END("game", named_track(track, p_id));
+}
+
+void PerfettoTrace::instant_on(const String &p_track, const String &p_name, const Dictionary &p_args, int64_t p_id) {
+	if (!TRACE_EVENT_CATEGORY_ENABLED("game")) {
+		return;
+	}
+	const CharString track = p_track.utf8();
+	const CharString name = p_name.utf8();
+	if (p_args.is_empty()) {
+		TRACE_EVENT_INSTANT("game", dynamic(name), named_track(track, p_id));
+	} else {
+		TRACE_EVENT_INSTANT("game", dynamic(name), named_track(track, p_id),
+				[&p_args](perfetto::EventContext ctx) { add_args(ctx, p_args); });
+	}
 }
 
 void PerfettoTrace::instant(const String &p_name, const Dictionary &p_args) {
@@ -224,7 +296,11 @@ void PerfettoTrace::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("is_enabled"), &PerfettoTrace::is_enabled);
 	ClassDB::bind_method(D_METHOD("begin", "name", "args"), &PerfettoTrace::begin, DEFVAL(Dictionary()));
 	ClassDB::bind_method(D_METHOD("end"), &PerfettoTrace::end);
+	ClassDB::bind_method(D_METHOD("scope", "name", "args"), &PerfettoTrace::scope, DEFVAL(Dictionary()));
 	ClassDB::bind_method(D_METHOD("instant", "name", "args"), &PerfettoTrace::instant, DEFVAL(Dictionary()));
+	ClassDB::bind_method(D_METHOD("begin_on", "track", "name", "args", "id"), &PerfettoTrace::begin_on, DEFVAL(Dictionary()), DEFVAL(0));
+	ClassDB::bind_method(D_METHOD("end_on", "track", "id"), &PerfettoTrace::end_on, DEFVAL(0));
+	ClassDB::bind_method(D_METHOD("instant_on", "track", "name", "args", "id"), &PerfettoTrace::instant_on, DEFVAL(Dictionary()), DEFVAL(0));
 	ClassDB::bind_method(D_METHOD("counter", "name", "value"), &PerfettoTrace::counter);
 	ClassDB::bind_method(D_METHOD("start_recording", "path", "buffer_kb"), &PerfettoTrace::start_recording, DEFVAL(16384));
 	ClassDB::bind_method(D_METHOD("stop_recording"), &PerfettoTrace::stop_recording);

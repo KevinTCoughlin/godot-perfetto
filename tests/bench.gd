@@ -28,11 +28,21 @@ func _initialize() -> void:
 			trace.begin("slice", {"index": 1, "scale": 1.5})
 			trace.end()
 	)
+	var on_scope := _time(func() -> void: var _scope: Object = trace.scope("slice"))
+	var on_track := _time(
+		func() -> void:
+			trace.begin_on("track", "slice")
+			trace.end_on("track")
+	)
 	trace.stop_recording()
+	var off_scope := _time(func() -> void: var _scope: Object = trace.scope("slice"))
 	print("bench: empty call %.0f ns" % empty)
 	print("bench: begin+end, no session %.0f ns" % (off - empty))
 	print("bench: begin+end, recording %.0f ns" % (on - empty))
 	print("bench: begin+end with two arguments, recording %.0f ns" % (on_args - empty))
+	print("bench: scope, no session %.0f ns" % (off_scope - empty))
+	print("bench: scope, recording %.0f ns" % (on_scope - empty))
+	print("bench: begin_on+end_on, recording %.0f ns" % (on_track - empty))
 	quit(0)
 
 

@@ -203,6 +203,30 @@ jobs:
           GODOT_CPP_LICENSE=licenses/godot-cpp-LICENSE.md \
             ./scripts/package.sh "$version" --require-all
 
+      # A release whose plugin says another version is a mistake to catch here.
+      - name: Check the plugin's version against the tag
+        if: github.ref_type == 'tag'
+        env:
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          plugin="$(sed -n 's/^version="\(.*\)"$/\1/p' addons/perfetto_trace/plugin.cfg)"
+          if [[ "$plugin" != "${REF_NAME#v}" ]]; then
+            echo "::error::plugin.cfg says $plugin, the tag says ${REF_NAME#v}"
+            exit 1
+          fi
+
+      # What a person who downloads it does, on the oldest and newest Godot.
+      - name: Try the zip in a new project
+        run: |
+          set -euo pipefail
+          for version in 4.4.1 4.7.2; do
+            echo "::group::Godot $version"
+            ./scripts/install_godot.sh "$version" "/tmp/godot-$version" x86_64
+            GODOT="/tmp/godot-$version" ./scripts/smoke_zip.sh dist/godot-perfetto-*.zip
+            echo "::endgroup::"
+          done
+
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: godot-perfetto
@@ -223,9 +247,27 @@ jobs:
           name: godot-perfetto
           path: dist
 
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: CHANGELOG.md
+          path: source
+
+      # The notes are this version's section of CHANGELOG.md, if it has one.
       - name: Create the draft release
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           TAG: ${{ github.ref_name }}
-        run: gh release create "$TAG" --draft --verify-tag --generate-notes --title "$TAG" dist/*
+        run: |
+          set -euo pipefail
+          awk -v heading="## ${TAG#v}" '
+            index($0, heading) == 1 { found = 1; next }
+            found && /^## / { exit }
+            found { print }
+          ' source/CHANGELOG.md >notes.md
+          if [[ -s notes.md ]]; then
+            gh release create "$TAG" --draft --verify-tag --notes-file notes.md --title "$TAG" dist/*
+          else
+            gh release create "$TAG" --draft --verify-tag --generate-notes --title "$TAG" dist/*
+          fi

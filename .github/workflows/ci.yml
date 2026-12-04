@@ -118,5 +118,5 @@ jobs:
         with:
           persist-credentials: false
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
-      - run: uvx --from gdtoolkit==4.5.0 gdformat --check demo tests
-      - run: uvx --from gdtoolkit==4.5.0 gdlint demo tests
+      - run: uvx --from gdtoolkit==4.5.0 gdformat --check demo tests addons
+      - run: uvx --from gdtoolkit==4.5.0 gdlint demo tests addons

@@ -46,7 +46,12 @@ func _ready() -> void:
 
 func _unhandled_input(event: InputEvent) -> void:
 	var touched: bool = event is InputEventScreenTouch and event.pressed
-	var clicked: bool = event is InputEventMouseButton and event.pressed
+	# A touch also arrives as an emulated click: count it once.
+	var clicked: bool = (
+		event is InputEventMouseButton
+		and event.pressed
+		and event.device != InputEvent.DEVICE_ID_EMULATION
+	)
 	if touched or clicked:
 		_add_wave()
 

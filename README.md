@@ -38,8 +38,9 @@ slices, arguments or counters.
 
 This addon traces the events *your game* chooses to mark and needs no special
 template. The two
-combine: on a Perfetto template, one system trace holds the engine's
-`godot_*` categories and the game's `game` category.
+combine: on a Perfetto template, one system trace holds the engine's `godot`
+category and the game's `game` category (`configs/android.pbtxt` enables
+both).
 
 ## Install
 
@@ -263,13 +264,15 @@ reads the trace.
 By hand, on a Pixel 10 (Android 17, stock Godot 4.7.2 template): a system
 trace recorded with `scripts/record_android.sh` held the demo's slices and
 counters on the game thread beside scheduler and frame-timeline data, and the
-demo's RECORD button wrote a readable trace.
+demo's RECORD button wrote a readable trace. The same demo exported on
+Godot's own Perfetto template (4.7.2, debug) put the engine's `godot` slices
+(9,686 in six seconds) and the game's in one trace; with `godot_scripting`
+enabled as well, 573,597 script-call slices.
 
 Not tested: the class reference showing in the editor's help (it is compiled
 into the editor library; nothing looks at the help page), Godot versions other
 than 4.7.2 outside CI, the Android x86_64
-build on a device or emulator, a Perfetto engine template in the same
-process, Linux arm64.
+build on a device or emulator, Linux arm64.
 
 ## Limits
 

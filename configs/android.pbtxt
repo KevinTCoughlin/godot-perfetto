@@ -19,7 +19,10 @@ data_sources {
       enabled_categories: "game"
       # Add one line for each PerfettoTrace.category() to record:
       # enabled_categories: "ai"
-      enabled_categories: "godot_*"
+      # On a Perfetto engine template, the engine's own events. Its
+      # "godot_scripting" category traces every script call and is slow:
+      # add it only to hunt one function.
+      enabled_categories: "godot"
     }
   }
 }

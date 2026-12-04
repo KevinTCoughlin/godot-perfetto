@@ -7,10 +7,17 @@ extends SceneTree
 ## is killed, and never starts a recording itself. The test's stand-in for
 ## the editor does that over the debugger connection.
 
-const SLICES_A_FRAME := 2000
+## At 60 frames a second, enough to fill the test's buffer in about a second
+## on any machine: a ring buffer has to hold more than the second between two
+## rewrites of the event names, or nothing in it can be read.
+const SLICES_A_FRAME := 200
 const GIVE_UP_AFTER_FRAMES := 60 * 60
 
 var _frames := 0
+
+
+func _initialize() -> void:
+	Engine.max_fps = 60
 
 
 func _process(_delta: float) -> bool:

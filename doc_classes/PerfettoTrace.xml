@@ -124,7 +124,7 @@
 			<param index="1" name="buffer_kb" type="int" default="16384" />
 			<param index="2" name="categories" type="PackedStringArray" default="PackedStringArray()" />
 			<description>
-				Starts an in-process recording into a ring buffer of [param buffer_kb] KiB (64 to 1048576), to be written to [param path] by [method stop_recording], or when the game quits. [code]user://[/code] paths work. A recording longer than the buffer keeps its most recent events.
+				Starts an in-process recording into a ring buffer of [param buffer_kb] KiB (64 to 1048576), to be written to [param path] by [method stop_recording], or when the game quits. [code]user://[/code] paths work. A recording longer than the buffer keeps its most recent events. Give the buffer room for more than a second of events: event names are written again once a second, and events older than the oldest copy of the names left in the buffer cannot be read.
 				It records every category, or only those named in [param categories] ([code]game[/code] is [PerfettoTrace]'s own).
 				Returns [constant ERR_ALREADY_IN_USE] if one is running and [constant ERR_INVALID_PARAMETER] for an empty path or a buffer size out of range.
 			</description>
@@ -132,7 +132,7 @@
 		<method name="stop_recording">
 			<return type="int" enum="Error" />
 			<description>
-				Stops the recording and writes the trace file, which opens at [url=https://ui.perfetto.dev]ui.perfetto.dev[/url]. Returns [constant ERR_DOES_NOT_EXIST] if no recording is running, or the error from writing the file.
+				Stops the recording and writes the trace file, which opens at [url=https://ui.perfetto.dev]ui.perfetto.dev[/url]. Returns [constant ERR_DOES_NOT_EXIST] if no recording is running, [constant ERR_ALREADY_IN_USE] if the one running was started from the editor's Perfetto debugger tab (which collects it itself), or the error from writing the file.
 			</description>
 		</method>
 	</methods>

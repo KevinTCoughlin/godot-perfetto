@@ -5,12 +5,18 @@ extends SceneTree
 
 ## Plays the editor's debugger to a real game process: listens where the game
 ## is told to connect, then starts a recording, stops it, and writes the trace
-## the game sends back to user://debugger.perfetto-trace. This is the
-## conversation addons/perfetto_trace/debugger_tab.gd has from the editor.
+## the game sends back to user://debugger.perfetto-trace. Then the editor
+## tab's own controls (addons/perfetto_trace/debugger_tab_ui.gd) have the same
+## conversation, and their trace is copied to user://debugger_tab.perfetto-trace.
 
 const PORT := 6117
 const TRACE_PATH := "user://debugger.perfetto-trace"
+const TAB_TRACE_PATH := "user://debugger_tab.perfetto-trace"
+const TabUi := preload("res://addons/perfetto_trace/debugger_tab_ui.gd")
 const TIMEOUT_MSEC := 30_000
+## Long enough for the game to fill the buffer more than once.
+const RECORD_SECONDS := 4.0
+const BUFFER_KB := 2048
 
 var _failures: PackedStringArray = []
 var _server := TCPServer.new()
@@ -79,12 +85,12 @@ func _run() -> void:
 
 	state = await _ask("start", [1, PackedStringArray()])
 	_check(state[3] == ERR_INVALID_PARAMETER, "a 1 KiB buffer is refused: %s" % [state])
-	state = await _ask("start", [4096, PackedStringArray(["game"])])
+	state = await _ask("start", [BUFFER_KB, PackedStringArray(["game"])])
 	_check(state[0] == true and state[1] == true and state[3] == OK, "started: %s" % [state])
-	state = await _ask("start", [4096, PackedStringArray()])
+	state = await _ask("start", [BUFFER_KB, PackedStringArray()])
 	_check(state[3] == ERR_ALREADY_IN_USE, "a second start is refused: %s" % [state])
 
-	await create_timer(0.5).timeout
+	await create_timer(RECORD_SECONDS).timeout
 	_send("stop")
 	var trace := PackedByteArray()
 	var expected := -1
@@ -115,6 +121,56 @@ func _run() -> void:
 	var file := FileAccess.open(TRACE_PATH, FileAccess.WRITE)
 	file.store_buffer(trace)
 	file.close()
+	await _tab()
+
+
+## The tab's controls, pressed as a person would press them.
+func _tab() -> void:
+	var tab := TabUi.new()
+	root.add_child(tab)
+	var saved: Array[String] = []
+	tab.trace_saved.connect(func(path: String) -> void: saved.append(path))
+	tab.send = func(message: String, data: Array) -> void:
+		_peer.put_var([message, _thread_id, data])
+	_check(tab._record.disabled, "no recording without a game")
+
+	tab.game_started()
+	await _pump(tab, func() -> bool: return tab._status.text.begins_with("Ready"))
+	_check(not tab._record.disabled, "the game answered: %s" % tab._status.text)
+
+	tab._buffer.value = BUFFER_KB / 1024.0
+	tab._categories.text = " game , ,ai"
+	tab._record.pressed.emit()
+	await _pump(tab, func() -> bool: return tab._recording)
+	_check(tab._record.text == "Stop", "recording: %s" % tab._status.text)
+	_check(not tab._categories.editable, "the settings are fixed while recording")
+
+	await create_timer(RECORD_SECONDS).timeout
+	tab._record.pressed.emit()
+	await _pump(tab, func() -> bool: return not saved.is_empty())
+	if not _check(not saved.is_empty(), "the tab saved a trace: %s" % tab._status.text):
+		return
+	_check(tab._record.text == "Record" and not tab._open.disabled, "ready for another")
+	_check(tab._status.text.begins_with("Saved "), "it says where: %s" % tab._status.text)
+	DirAccess.copy_absolute(saved[0], ProjectSettings.globalize_path(TAB_TRACE_PATH))
+	DirAccess.remove_absolute(saved[0])
+
+	tab.game_stopped()
+	_check(tab._record.disabled and not tab._open.disabled, "the trace outlives the game")
+	tab.queue_free()
+
+
+## Hand the game's perfetto messages to the tab until `done` or the timeout.
+func _pump(tab: TabUi, done: Callable) -> void:
+	var deadline := Time.get_ticks_msec() + TIMEOUT_MSEC
+	while not done.call() and Time.get_ticks_msec() < deadline:
+		_peer.stream_peer.poll()
+		while _peer.get_available_packet_count() > 0:
+			var packet: Variant = _peer.get_var()
+			if typeof(packet) == TYPE_ARRAY and packet.size() == 3:
+				if str(packet[0]).begins_with("perfetto:"):
+					_check(tab.received(packet[0], packet[2]), "the tab knows %s" % packet[0])
+		await process_frame
 
 
 func _send(message: String, data: Array = []) -> void:

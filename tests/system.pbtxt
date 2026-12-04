@@ -22,6 +22,6 @@ data_sources {
 # A ring buffer overwrites its oldest data, where event names were first
 # written: have them written again regularly so newer events stay readable.
 incremental_state_config {
-  clear_period_ms: 2000
+  clear_period_ms: 1000
 }
 duration_ms: 30000

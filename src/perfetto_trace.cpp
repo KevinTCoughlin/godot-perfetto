@@ -34,7 +34,7 @@ constexpr int64_t MIN_BUFFER_KB = 64;
 constexpr int64_t MAX_BUFFER_KB = 1024 * 1024;
 constexpr int64_t DEFAULT_BUFFER_KB = 16384;
 constexpr int64_t DEBUGGER_CHUNK_BYTES = 256 * 1024;
-constexpr uint32_t INCREMENTAL_STATE_PERIOD_MS = 2000;
+constexpr uint32_t INCREMENTAL_STATE_PERIOD_MS = 1000;
 
 #if defined(__ANDROID__) || defined(__linux__)
 constexpr bool SYSTEM_BACKEND = true;

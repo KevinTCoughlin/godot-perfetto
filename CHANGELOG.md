@@ -29,6 +29,13 @@ Nothing has been released yet. The first release will contain:
 - `trace.gd`, and a plugin that adds it as the `Trace` autoload: the same
   API, doing nothing on a platform with no library.
 
+### In the editor
+
+- A **Perfetto** tab in the Debugger panel (with the plugin enabled): record
+  the running game over the debugger connection, with a buffer size and
+  categories, save the trace, and open it in the Perfetto UI. No code in the
+  game.
+
 ### Tools
 
 - `scripts/record_android.sh`: record a system trace on a device.

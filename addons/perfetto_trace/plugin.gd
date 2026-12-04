@@ -5,9 +5,23 @@
 extends EditorPlugin
 
 ## Enabling the plugin adds the `Trace` autoload (trace.gd); disabling it
-## removes it. The PerfettoTrace singleton is there either way.
+## removes it. The PerfettoTrace singleton is there either way. While the
+## plugin is on, the Debugger panel has a Perfetto tab (debugger_tab.gd).
 
 const AUTOLOAD := "Trace"
+const DebuggerTab := preload("res://addons/perfetto_trace/debugger_tab.gd")
+
+var _debugger_tab: EditorDebuggerPlugin
+
+
+func _enter_tree() -> void:
+	_debugger_tab = DebuggerTab.new()
+	add_debugger_plugin(_debugger_tab)
+
+
+func _exit_tree() -> void:
+	remove_debugger_plugin(_debugger_tab)
+	_debugger_tab = null
 
 
 func _enable_plugin() -> void:

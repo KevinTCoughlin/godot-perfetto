@@ -4,7 +4,7 @@
 extends Node
 
 ## The PerfettoTrace API for a game that also runs where the library does not
-## exist (Windows, macOS, iOS, the web): every call goes to the singleton when
+## exist (iOS, the web): every call goes to the singleton when
 ## there is one and does nothing when there is not.
 ##
 ## Scripts that name `PerfettoTrace` directly do not compile on those

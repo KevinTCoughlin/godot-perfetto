@@ -82,7 +82,7 @@ jobs:
           persist-credentials: false
 
       - name: Build
-        run: ./scripts/build.sh --target editor
+        run: ./scripts/build.sh --target editor --werror
 
       - name: Install Godot
         run: |
@@ -105,7 +105,7 @@ jobs:
           persist-credentials: false
 
       - name: Build
-        run: ./scripts/build.sh --target editor
+        run: ./scripts/build.sh --target editor --werror
 
       - name: Install Godot
         run: |

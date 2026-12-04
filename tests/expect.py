@@ -21,7 +21,7 @@ import sys
 import tempfile
 
 SLICES = """
-select s.name, s.category, s.depth, s.dur > 0 as timed, t.is_main_thread as main, p.name as process
+select s.name, s.category, s.depth, s.dur > 0 as timed, t.utid as thread, p.name as process
 from slice s
 join thread_track tt on s.track_id = tt.id
 join thread t using (utid)
@@ -101,9 +101,12 @@ def main() -> int:
         return finish(f"trace ok: only {', '.join(names)}")
 
     slices = query(shell, trace, SLICES)
+    # The first slice is the main thread's. Only Linux and Android say which
+    # thread is the main one, so the others are compared with it.
+    first = slices[0]["thread"] if slices else None
     check(
-        "slices (name, depth, on the main thread)",
-        [(s["name"], int(s["depth"]), int(s["main"])) for s in slices],
+        "slices (name, depth, on the first slice's thread)",
+        [(s["name"], int(s["depth"]), int(s["thread"] == first)) for s in slices],
         [("frame", 0, 1), ("physics", 1, 1)] * 3
         + [("checkpoint", 0, 1), ("worker_job", 0, 0)]
         + [("scoped", 0, 1), ("scoped", 0, 1), ("scoped_inner", 1, 1), ("closed_early", 0, 1)]

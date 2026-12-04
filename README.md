@@ -22,10 +22,11 @@ Record on an Android phone and the game's slices sit on the game's thread
 beside the scheduler, CPU frequency and the frame timeline, so "why was this
 frame slow" can be read off one screen at [ui.perfetto.dev](https://ui.perfetto.dev).
 
-**Status: an MVP.** It works on Android (arm64, x86_64) and Linux and is
-tested as described under [Testing](#testing). There are no release binaries
-yet: you build the library yourself. Windows, macOS, iOS and the web have no
-build.
+**Status: early.** It works on Android (arm64, x86_64), Linux, Windows and
+macOS, and is tested as described under [Testing](#testing). Android and
+Linux can put the game's events in a system trace; Windows and macOS record
+in-process to a file. There are no release binaries yet: you build the
+library yourself. iOS and the web have no build.
 
 ## How this differs from Godot's own Perfetto support
 
@@ -51,7 +52,7 @@ both).
 
 ### A game that also runs elsewhere
 
-On a platform with no library (Windows, macOS, iOS, the web), `PerfettoTrace`
+On a platform with no library (iOS, the web), `PerfettoTrace`
 does not exist, and a script that names it does not compile there. For such a
 game, enable the **Perfetto Trace** plugin (Project Settings, Plugins). It
 adds an autoload, `Trace`, with the same methods: they go to the library
@@ -220,24 +221,27 @@ not.
 
 ## Build
 
-Requirements: CMake 3.22+, Ninja or Make, a C++17 compiler; for Android, an
-NDK (`ANDROID_NDK_HOME`, or the newest under `$ANDROID_HOME/ndk`). CMake
-downloads godot-cpp and the Perfetto SDK, both pinned.
+Requirements: CMake 3.22+, a C++17 compiler, and Ninja or Make (on Windows,
+Visual Studio and Git Bash to run the script); for Android, an NDK
+(`ANDROID_NDK_HOME`, or the newest under `$ANDROID_HOME/ndk`). CMake downloads
+godot-cpp and the Perfetto SDK, both pinned.
 
 ```bash
-scripts/build.sh -t editor                      # Linux, for the editor
-scripts/build.sh -t template_release            # Linux exports
+scripts/build.sh -t editor                      # this machine, for the editor
+scripts/build.sh -t template_release            # this machine's exports
 scripts/build.sh -t template_debug --android    # Android arm64, debug exports
 scripts/build.sh -t template_release --android  # Android arm64, release exports
 scripts/build.sh -t template_release --android x86_64
 ```
 
-Libraries land in `addons/perfetto_trace/bin/`, about 2 MB each.
+Libraries land in `addons/perfetto_trace/bin/`, about 2 MB each on Linux and
+Android. On macOS the one library is universal (arm64 and x86_64); on Windows
+set `WINDOWS_ARCH=ARM64` to build for Windows on Arm.
 
 `scripts/package.sh VERSION` packs the addon folder, the libraries built so
 far and the licenses of what they contain into `dist/godot-perfetto-VERSION.zip`.
 The `Package` workflow does the same for every library the addon names (Linux
-x86_64 and arm64, Android arm64 and x86_64) and, on a `v*` tag, attaches the
+and Windows on x86_64 and arm64, Android arm64 and x86_64, macOS universal) and, on a `v*` tag, attaches the
 zip to a draft release.
 
 ## Demo
@@ -251,8 +255,8 @@ building the Android library.
 
 ## Testing
 
-`scripts/run_tests.sh` (Linux, needs the `editor` library and Godot on
-`PATH`) records a known set of events twice and checks each trace with
+`scripts/run_tests.sh` (needs the `editor` library and Godot on `PATH`, or
+`GODOT=`) records a known set of events twice and checks each trace with
 Perfetto's `trace_processor_shell`: slice names and nesting, a worker
 thread's slice on its own thread, argument types, counter samples, scopes
 ended by a return, named-track slices closed from another thread, a monitor
@@ -264,6 +268,10 @@ reads the trace.
 1. In-process, to a file.
 2. Through a private `traced`, recorded by the `perfetto` command line: the
    path a system trace takes.
+
+CI runs both on Linux (Godot 4.4.1 and 4.7.2) and the first on Windows and
+macOS (4.7.2): the second needs Perfetto's Linux tracing service. Nobody has
+used the Windows or macOS library outside CI.
 
 By hand, on a Pixel 10 (Android 17, stock Godot 4.7.2 template): a system
 trace recorded with `scripts/record_android.sh` held the demo's slices and
@@ -291,7 +299,9 @@ build on a device or emulator, Linux arm64.
 ## Limits
 
 - No release binaries, no Asset Library entry.
-- Android and Linux only.
+- No iOS or web build.
+- Windows and macOS have no system tracing service to offer events to:
+  `start_recording()` is the way to a trace there.
 - The system backend needs a tracing service to talk to. Android runs one by
   default from version 11; a Linux desktop usually does not (the tests start
   their own).

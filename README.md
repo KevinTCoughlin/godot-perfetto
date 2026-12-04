@@ -115,8 +115,9 @@ func think() -> void:
 ```
 
 `PerfettoTrace.start_recording(path, 16384, ["game"])` then leaves `ai` out,
-and a system trace takes it with `enabled_categories: "ai"` beside `"game"` in
-its config (`configs/*.pbtxt` enable `game` only). A named category's events
+and a system trace takes it with `scripts/record_android.sh -g ai`, or
+`enabled_categories: "ai"` beside `"game"` in its config (`configs/*.pbtxt`
+enable `game` only). A named category's events
 cost about what `game`'s do (see the table below).
 
 ### Godot's monitors as counters
@@ -142,7 +143,8 @@ to call in the game:
 scripts/record_android.sh -p com.example.mygame -t 10 -o mygame.perfetto-trace
 ```
 
-It runs `perfetto` on the attached device with `configs/android.pbtxt` (the
+Add `-g NAME` for each named category to record too, and `-s SERIAL` when
+more than one device is attached. It runs `perfetto` on the device with `configs/android.pbtxt` (the
 game's events, scheduler, CPU frequency, frame timeline), starts the package,
 and pulls the trace. Perfetto's own
 [`record_android_trace`](https://perfetto.dev/docs/quickstart/android-tracing)
@@ -198,18 +200,19 @@ x86_64; elsewhere pass `--trace-processor`.
 
 Measured from GDScript calling the singleton on Godot 4.7.2, in nanoseconds
 per `begin()` + `end()` pair unless the row says otherwise. Desktop is a Ryzen
-AI 7 PRO 350 (`tests/bench.gd`, the range of three runs); phone is a Pixel 10
-(the demo's BENCH button, two runs that agreed within 3%).
+AI 7 PRO 350 (`tests/bench.gd`, the range of three runs). The phones ran the
+demo's BENCH button: a Pixel 10 (two runs that agreed within 3%) and a Galaxy
+S24 (the range of three).
 
-| | Desktop | Pixel 10 |
-| --- | --- | --- |
-| No session recording | 200 to 400 | 320 |
-| No session, as one `scope()` | 150 to 350 | 190 |
-| Recording | 400 to 850 | 710 |
-| Recording, with two arguments | 900 to 1650 | 2050 |
-| Recording, as one `scope()` | 750 to 1100 | 1360 |
-| Recording, `begin_on()` + `end_on()` | 600 to 900 | 1280 |
-| Recording, in a named category | 450 to 700 | 780 |
+| | Desktop | Pixel 10 | Galaxy S24 |
+| --- | --- | --- | --- |
+| No session recording | 200 to 400 | 320 | 420 to 450 |
+| No session, as one `scope()` | 150 to 350 | 190 | 310 to 380 |
+| Recording | 400 to 850 | 710 | 970 to 1040 |
+| Recording, with two arguments | 900 to 1650 | 2050 | 2670 to 2740 |
+| Recording, as one `scope()` | 750 to 1100 | 1360 | 1820 to 1920 |
+| Recording, `begin_on()` + `end_on()` | 600 to 900 | 1280 | 1700 to 1770 |
+| Recording, in a named category | 450 to 700 | 780 | 1100 to 1210 |
 
 Most of the no-session cost is the GDScript calls themselves. Tens or
 hundreds of slices a frame are fine; one per entity in a loop of thousands is
@@ -240,7 +243,8 @@ zip to a draft release.
 ## Demo
 
 `demo/demo.tscn` bounces a few hundred squares and traces each part of its
-frame, with a `waves` track of its own and Godot's monitors as counters. Tap
+frame, with a `waves` track of its own, Godot's monitors as counters, and
+finer slices in a `demo.detail` category that a trace leaves out unless asked. Tap
 to add a wave; BENCH measures what an event costs on that device; RECORD writes five seconds to `user://`. To run it
 on a phone, export the `Android` preset in `export_presets.cfg` after
 building the Android library.
@@ -267,7 +271,17 @@ counters on the game thread beside scheduler and frame-timeline data, and the
 demo's RECORD button wrote a readable trace. The same demo exported on
 Godot's own Perfetto template (4.7.2, debug) put the engine's `godot` slices
 (9,686 in six seconds) and the game's in one trace; with `godot_scripting`
-enabled as well, 573,597 script-call slices.
+enabled as well, 573,597 script-call slices. The demo's `demo.detail`
+category stayed out of a default system trace and arrived with
+`-g demo.detail`.
+
+On a Galaxy S24 (Android 17, the same stock template): a system trace held the
+demo's slices, its `waves` track, `demo.detail` and the monitor counters at
+120 frames a second, and the RECORD button wrote a readable trace.
+
+All of that was debug exports. A release export (`template_release`, signed
+with a debug key) on both phones put the same slices and counters in a system
+trace.
 
 Not tested: the class reference showing in the editor's help (it is compiled
 into the editor library; nothing looks at the help page), Godot versions other

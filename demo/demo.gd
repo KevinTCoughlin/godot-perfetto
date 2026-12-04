@@ -17,6 +17,7 @@ extends Node2D
 const Bench := preload("res://demo/bench.gd")
 const WAVE := 150
 const BENCH_EVENTS := 100_000
+const DETAIL_CHUNK := 100
 const RECORD_SECONDS := 5.0
 const TRACE_PATH := "user://demo.perfetto-trace"
 
@@ -27,6 +28,9 @@ var _bench_button: Button
 var _bench_label: Label
 var _recording_left := 0.0
 var _waves := 0
+## Finer slices than a trace usually wants: recorded only by a session that
+## names the category (scripts/record_android.sh -g demo.detail).
+var _detail := Trace.category("demo.detail")
 
 
 func _ready() -> void:
@@ -92,13 +96,17 @@ func _process(delta: float) -> void:
 	Trace.begin("demo_frame", {"bodies": _bodies.size()})
 	Trace.begin("move")
 	var size := get_viewport_rect().size
-	for body in _bodies:
-		var at: Vector2 = body.at + body.v * delta
-		if at.x < 0.0 or at.x > size.x:
-			body.v.x = -body.v.x
-		if at.y < 0.0 or at.y > size.y:
-			body.v.y = -body.v.y
-		body.at = at.clamp(Vector2.ZERO, size)
+	for first in range(0, _bodies.size(), DETAIL_CHUNK):
+		_detail.begin("move_chunk", {"first": first})
+		for index in range(first, mini(first + DETAIL_CHUNK, _bodies.size())):
+			var body := _bodies[index]
+			var at: Vector2 = body.at + body.v * delta
+			if at.x < 0.0 or at.x > size.x:
+				body.v.x = -body.v.x
+			if at.y < 0.0 or at.y > size.y:
+				body.v.y = -body.v.y
+			body.at = at.clamp(Vector2.ZERO, size)
+		_detail.end()
 	Trace.end()
 	Trace.begin("sort")
 	_bodies.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a.at.y < b.at.y)

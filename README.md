@@ -11,6 +11,11 @@ PerfettoTrace.end()
 
 PerfettoTrace.counter("enemies", enemies.size())
 PerfettoTrace.instant("checkpoint", {"gate": 3})
+
+
+func plan_route() -> void:
+	var _scope = PerfettoTrace.scope("plan_route")  # ends when the function returns
+	...
 ```
 
 Record on an Android phone and the game's slices sit on the game's thread
@@ -50,14 +55,19 @@ run everywhere should check `Engine.has_singleton("PerfettoTrace")` first, as
 ## API
 
 Everything is on the `PerfettoTrace` singleton, in one category, `game`.
-Every method may be called from any thread.
+Every method may be called from any thread. The editor's help (F1,
+"PerfettoTrace") has the same reference.
 
 | Method | What it does |
 | --- | --- |
 | `begin(name, args = {})` | Opens a slice on the calling thread. `args` show as the slice's arguments: bool, int and float keep their type, anything else is its text. |
 | `end()` | Closes the calling thread's innermost open slice. |
+| `scope(name, args = {})` | Opens a slice and returns a `PerfettoScope` that closes it when released: hold it in a local and the slice ends when the function returns, early returns included. Null, with nothing allocated, while no session is recording. |
 | `instant(name, args = {})` | A point in time on the calling thread. |
 | `counter(name, value)` | A sample of the process-wide counter track `name`. |
+| `begin_on(track, name, args = {}, id = 0)` | Opens a slice on the named track `track`, not on a thread: for work that spans frames or threads (a level load, a request, a match). |
+| `end_on(track, id = 0)` | Closes that track's innermost open slice, from any thread. |
+| `instant_on(track, name, args = {}, id = 0)` | A point in time on that track. |
 | `is_enabled()` | Whether any session is recording `game` now. Check it before building an expensive name or `args`. |
 | `start_recording(path, buffer_kb = 16384)` | Starts an in-process recording into a ring buffer; `user://` paths work. |
 | `stop_recording()` | Stops it and writes the trace file. |
@@ -65,7 +75,23 @@ Every method may be called from any thread.
 | `has_system_backend()` | Whether this build also offers events to the system tracing service (Android, Linux). |
 | `get_sdk_version()` | The Perfetto SDK the library was built with. |
 
-`begin()` and `end()` pair up per thread.
+`begin()` and `end()` pair up per thread. Slices on one named track must
+nest; give ones that overlap (two downloads at once) different `id`s, and each
+gets a track of its own under the same name.
+
+### Godot's monitors as counters
+
+`PerfettoMonitors` (`addons/perfetto_trace/perfetto_monitors.gd`) is a node
+that samples Godot's performance monitors every frame while a session is
+recording: frame rate, process and physics time, draw calls, primitives, node
+and orphan counts, static and video memory, as `godot.*` counter tracks.
+
+```gdscript
+add_child(PerfettoMonitors.new())
+```
+
+Its `monitors` dictionary (`Performance.Monitor` to track name) and
+`every_frames` are yours to change.
 
 ## Recording a trace
 
@@ -109,11 +135,14 @@ GDScript calling the singleton), per `begin()` + `end()` pair:
 
 | | Cost |
 | --- | --- |
-| No session recording | about 0.4 µs |
-| Recording | about 0.6 µs |
-| Recording, with two arguments | about 1.3 µs |
+| No session recording | about 0.2 to 0.4 µs |
+| Recording | about 0.4 to 0.6 µs |
+| Recording, with two arguments | about 0.9 to 1.6 µs |
+| Recording, as one `scope()` | about 0.8 to 1.1 µs |
+| Recording, `begin_on()` + `end_on()` | about 0.6 to 0.9 µs |
 
-Most of the no-session cost is the two GDScript calls. A phone is slower;
+The ranges are three runs. Most of the no-session cost is the two GDScript
+calls; a `scope()` with no session is one call, about 0.2 µs. A phone is slower;
 it has not been measured there. Tens or hundreds of slices a frame are fine;
 one per entity in a loop of thousands is not.
 
@@ -136,7 +165,8 @@ Libraries land in `addons/perfetto_trace/bin/`, about 2 MB each.
 ## Demo
 
 `demo/demo.tscn` bounces a few hundred squares and traces each part of its
-frame. Tap to add a wave; RECORD writes five seconds to `user://`. To run it
+frame, with a `waves` track of its own and Godot's monitors as counters. Tap
+to add a wave; RECORD writes five seconds to `user://`. To run it
 on a phone, export the `Android` preset in `export_presets.cfg` after
 building the Android library.
 
@@ -145,7 +175,9 @@ building the Android library.
 `scripts/run_tests.sh` (Linux, needs the `editor` library and Godot on
 `PATH`) records a known set of events twice and checks each trace with
 Perfetto's `trace_processor_shell`: slice names and nesting, a worker
-thread's slice on its own thread, argument types, counter samples.
+thread's slice on its own thread, argument types, counter samples, scopes
+ended by a return, named-track slices closed from another thread, a monitor
+sample.
 
 1. In-process, to a file.
 2. Through a private `traced`, recorded by the `perfetto` command line: the
@@ -156,7 +188,9 @@ trace recorded with `scripts/record_android.sh` held the demo's slices and
 counters on the game thread beside scheduler and frame-timeline data, and the
 demo's RECORD button wrote a readable trace.
 
-Not tested: Godot versions other than 4.7.2 outside CI, the Android x86_64
+Not tested: the class reference showing in the editor's help (it is compiled
+into the editor library; nothing looks at the help page), Godot versions other
+than 4.7.2 outside CI, the Android x86_64
 build on a device or emulator, a Perfetto engine template in the same
 process, Linux arm64.
 

@@ -34,10 +34,16 @@ from slice s join args a using (arg_set_id)
 where s.category = 'game' and a.key like 'debug.%'
 order by s.ts, a.key;
 """
+TRACK_SLICES = """
+select s.name, pt.name as track, s.depth, s.dur
+from slice s join process_track pt on s.track_id = pt.id
+where s.category = 'game'
+order by s.ts, s.depth;
+"""
 COUNTERS = """
 select ct.name, c.value
 from counter c join counter_track ct on c.track_id = ct.id
-where ct.name = 'enemies'
+where ct.name in ('enemies', 'godot.objects')
 order by c.ts;
 """
 
@@ -63,14 +69,33 @@ def main() -> int:
     check(
         "slices (name, depth, on the main thread)",
         [(s["name"], int(s["depth"]), int(s["main"])) for s in slices],
-        [("frame", 0, 1), ("physics", 1, 1)] * 3 + [("checkpoint", 0, 1), ("worker_job", 0, 0)],
+        [("frame", 0, 1), ("physics", 1, 1)] * 3
+        + [("checkpoint", 0, 1), ("worker_job", 0, 0)]
+        + [("scoped", 0, 1), ("scoped", 0, 1), ("scoped_inner", 1, 1), ("closed_early", 0, 1)],
     )
     check("every slice but the instant has a duration", [s["name"] for s in slices if s["timed"] == "0"], ["checkpoint"])
+
+    tracks = query(shell, trace, TRACK_SLICES)
+    check(
+        "slices on named tracks (name, track, depth)",
+        [(s["name"], s["track"], int(s["depth"])) for s in tracks],
+        [("level_1", "loading", 0), ("chunk_ready", "loading", 1), ("a.pck", "download", 0), ("b.pck", "download", 0)],
+    )
+    check(
+        "every named-track slice but the instant is closed, with a duration",
+        [s["name"] for s in tracks if int(s["dur"]) <= 0],
+        ["chunk_ready"],
+    )
     if process is not None:
         check("process name", sorted({s["process"] for s in slices}), [process])
 
     args = query(shell, trace, ARGS)
     frame0 = [(a["key"], a["value_type"], a["display_value"]) for a in args if a["name"] == "frame"][:4]
+    check(
+        "the scopes' arguments",
+        [(a["key"], a["display_value"]) for a in args if a["name"] == "scoped"],
+        [("debug.early", "true"), ("debug.early", "false")],
+    )
     check(
         "the first frame's arguments",
         frame0,
@@ -88,12 +113,18 @@ def main() -> int:
     )
 
     counters = query(shell, trace, COUNTERS)
-    check("counter samples", [float(c["value"]) for c in counters], [10.0, 11.0, 12.0])
+    check(
+        "counter samples",
+        [float(c["value"]) for c in counters if c["name"] == "enemies"],
+        [10.0, 11.0, 12.0],
+    )
+    nodes = [float(c["value"]) for c in counters if c["name"] == "godot.objects"]
+    check("one sample of the object-count monitor, above zero", len(nodes) == 1 and nodes[0] > 0.0, True)
 
     for failure in failures:
         print(f"FAIL {failure}", file=sys.stderr)
     if not failures:
-        print(f"trace ok: {len(slices)} slices, {len(args)} arguments, {len(counters)} counter samples")
+        print(f"trace ok: {len(slices)} thread slices, {len(tracks)} track slices, {len(args)} arguments, {len(counters)} counter samples")
     return 1 if failures else 0
 
 

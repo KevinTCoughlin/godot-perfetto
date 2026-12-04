@@ -6,6 +6,7 @@
 
 #include <godot_cpp/classes/global_constants.hpp>
 #include <godot_cpp/classes/object.hpp>
+#include <godot_cpp/classes/ref_counted.hpp>
 #include <godot_cpp/variant/dictionary.hpp>
 #include <godot_cpp/variant/string.hpp>
 
@@ -17,6 +18,31 @@ class TracingSession;
 }
 
 namespace godot_perfetto {
+
+/// A slice that closes itself: `PerfettoTrace.scope()` opens it and it ends
+/// when the last reference to this object goes, which for a local variable is
+/// when the function returns, by whichever path.
+///
+/// It must be released on the thread that opened it.
+class PerfettoScope : public godot::RefCounted {
+	GDCLASS(PerfettoScope, godot::RefCounted)
+
+public:
+	PerfettoScope() = default;
+	~PerfettoScope() override;
+
+	/// End the slice now, before the object is released. Later calls do
+	/// nothing.
+	void close();
+	bool is_open() const;
+
+protected:
+	static void _bind_methods();
+
+private:
+	friend class PerfettoTrace;
+	bool open = false;
+};
 
 /// The game's side of a Perfetto trace: slices, instants and counters in the
 /// `game` category, written through the Perfetto SDK's track-event data
@@ -48,10 +74,24 @@ public:
 	void begin(const godot::String &p_name, const godot::Dictionary &p_args = godot::Dictionary());
 	/// Close the calling thread's innermost open slice.
 	void end();
+	/// Open a slice that ends when the returned object is released: keep it in
+	/// a local variable and the slice lasts until the function returns. Null,
+	/// and nothing to release, while no session is recording.
+	godot::Ref<PerfettoScope> scope(const godot::String &p_name, const godot::Dictionary &p_args = godot::Dictionary());
 	/// A point in time on the calling thread.
 	void instant(const godot::String &p_name, const godot::Dictionary &p_args = godot::Dictionary());
 	/// A sample of the process-wide counter track `p_name`.
 	void counter(const godot::String &p_name, double p_value);
+
+	/// Open a slice on the process-wide track `p_track`, not on a thread: for
+	/// work that spans frames or threads (a level load, a request, a match).
+	/// It may be closed from any thread. Slices on one track must nest; give
+	/// overlapping ones (two downloads at once) different `p_id`s.
+	void begin_on(const godot::String &p_track, const godot::String &p_name, const godot::Dictionary &p_args = godot::Dictionary(), int64_t p_id = 0);
+	/// Close the innermost open slice of that track.
+	void end_on(const godot::String &p_track, int64_t p_id = 0);
+	/// A point in time on that track.
+	void instant_on(const godot::String &p_track, const godot::String &p_name, const godot::Dictionary &p_args = godot::Dictionary(), int64_t p_id = 0);
 
 	/// Start an in-process recording of the `game` category into a ring
 	/// buffer of `p_buffer_kb`, to be written to `p_path` (`user://` and

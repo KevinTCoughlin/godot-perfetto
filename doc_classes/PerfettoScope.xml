@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="PerfettoScope" inherits="RefCounted" api_type="extension" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="https://raw.githubusercontent.com/godotengine/godot/master/doc/class.xsd">
+	<brief_description>
+		A trace slice that closes itself.
+	</brief_description>
+	<description>
+		Returned by [method PerfettoTrace.scope]. The slice ends when the last reference to this object goes: for a local variable, when the function returns, by whichever path.
+		[codeblock]
+		func plan_route() -&gt; void:
+		    var _scope = PerfettoTrace.scope("plan_route")
+		    if blocked:
+		        return  # The slice ends here,
+		    search()    # or after this.
+		[/codeblock]
+		Release it on the thread that opened it.
+	</description>
+	<tutorials>
+		<link title="Project page: recording and reading a trace">https://github.com/KevinTCoughlin/godot-perfetto</link>
+	</tutorials>
+	<methods>
+		<method name="close">
+			<return type="void" />
+			<description>
+				Ends the slice now, before the object is released. Calling it again does nothing.
+			</description>
+		</method>
+		<method name="is_open" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] until [method close] is called.
+			</description>
+		</method>
+	</methods>
+</class>

@@ -4,7 +4,8 @@
 extends Node2D
 
 ## A few hundred bouncing squares, traced: a slice for each part of the frame,
-## a counter for how many are on screen, an instant for every wave added.
+## a counter for how many are on screen, an instant for every wave added, a
+## track of its own showing which wave is the newest, and Godot's monitors.
 ##
 ## Tap or click to add a wave. RECORD keeps the next seconds in a file under
 ## user://; a system trace (scripts/record_android.sh) needs no button at all.
@@ -17,6 +18,7 @@ var _bodies: Array[Dictionary] = []
 var _label: Label
 var _button: Button
 var _recording_left := 0.0
+var _waves := 0
 ## Absent when the library did not load (an unsupported platform): the demo
 ## still runs, untraced.
 var _trace: Object = null
@@ -38,6 +40,7 @@ func _ready() -> void:
 	_button.disabled = _trace == null
 	_button.pressed.connect(_on_record_pressed)
 	column.add_child(_button)
+	add_child(PerfettoMonitors.new())
 	_add_wave()
 
 
@@ -61,8 +64,12 @@ func _add_wave() -> void:
 				}
 			)
 		)
+	_waves += 1
 	if _trace:
 		_trace.instant("wave_added", {"bodies": _bodies.size()})
+		# Not a thread's work: one slice per wave, from its tap to the next.
+		_trace.end_on("waves")
+		_trace.begin_on("waves", "wave %d" % _waves, {"bodies": _bodies.size()})
 
 
 func _process(delta: float) -> void:
@@ -84,7 +91,6 @@ func _process(delta: float) -> void:
 	if _trace:
 		_trace.end()
 		_trace.counter("bodies", _bodies.size())
-		_trace.counter("fps", Engine.get_frames_per_second())
 	queue_redraw()
 	_update_recording(delta)
 	_label.text = _status()
@@ -93,14 +99,12 @@ func _process(delta: float) -> void:
 
 
 func _draw() -> void:
-	if _trace:
-		_trace.begin("draw")
+	# Ends when this function returns. Null while nothing is recording.
+	var _scope: Object = _trace.scope("draw") if _trace else null
 	for body in _bodies:
 		draw_rect(
 			Rect2(body.at - Vector2(6, 6), Vector2(12, 12)), Color.from_hsv(body.hue, 0.7, 1.0)
 		)
-	if _trace:
-		_trace.end()
 
 
 func _on_record_pressed() -> void:

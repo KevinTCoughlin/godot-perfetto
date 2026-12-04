@@ -94,6 +94,25 @@ target_include_directories(perfetto_trace PRIVATE src)
 target_compile_definitions(perfetto_trace PRIVATE
     PERFETTO_SDK_VERSION="${PERFETTO_TRACE_SDK_VERSION}")
 target_link_libraries(perfetto_trace PRIVATE godot::cpp perfetto_sdk)
+# The class reference, for the editor's help. Regenerate the XML after an
+# API change: godot --headless --path . --doctool . --gdextension-docs
+if(GODOTCPP_TARGET STREQUAL "editor")
+    find_package(Python3 3.4 REQUIRED COMPONENTS Interpreter)
+    file(GLOB PERFETTO_TRACE_DOC_XML CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/doc_classes/*.xml")
+    set(PERFETTO_TRACE_DOC_SOURCE "${CMAKE_CURRENT_BINARY_DIR}/gen/doc_source.cpp")
+    add_custom_command(
+        OUTPUT "${PERFETTO_TRACE_DOC_SOURCE}"
+        COMMAND "${CMAKE_COMMAND}" -E make_directory "${CMAKE_CURRENT_BINARY_DIR}/gen"
+        COMMAND "${Python3_EXECUTABLE}" -c
+            "from doc_source_generator import generate_doc_source_from_directory as g; g('${PERFETTO_TRACE_DOC_SOURCE}', '${CMAKE_SOURCE_DIR}/doc_classes')"
+        WORKING_DIRECTORY "${godot-cpp_SOURCE_DIR}"
+        DEPENDS "${godot-cpp_SOURCE_DIR}/doc_source_generator.py" ${PERFETTO_TRACE_DOC_XML}
+        COMMENT "Generating the class reference"
+        VERBATIM
+    )
+    target_sources(perfetto_trace PRIVATE "${PERFETTO_TRACE_DOC_SOURCE}")
+endif()
+
 # Drop what the game never calls: the SDK is one translation unit, most of
 # which a producer does not use.
 target_compile_options(perfetto_sdk PRIVATE -ffunction-sections -fdata-sections)

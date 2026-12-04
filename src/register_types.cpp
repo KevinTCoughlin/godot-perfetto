@@ -22,6 +22,8 @@ void initialize_perfetto_trace_module(ModuleInitializationLevel p_level) {
 		return;
 	}
 	godot_perfetto::initialize_tracing();
+	// Made by PerfettoTrace.scope() only.
+	GDREGISTER_ABSTRACT_CLASS(godot_perfetto::PerfettoScope);
 	GDREGISTER_CLASS(godot_perfetto::PerfettoTrace);
 	singleton = memnew(godot_perfetto::PerfettoTrace);
 	Engine::get_singleton()->register_singleton("PerfettoTrace", singleton);

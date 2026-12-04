@@ -162,6 +162,12 @@ scripts/build.sh -t template_release --android x86_64
 
 Libraries land in `addons/perfetto_trace/bin/`, about 2 MB each.
 
+`scripts/package.sh VERSION` packs the addon folder, the libraries built so
+far and the licenses of what they contain into `dist/godot-perfetto-VERSION.zip`.
+The `Package` workflow does the same for every library the addon names (Linux
+x86_64 and arm64, Android arm64 and x86_64) and, on a `v*` tag, attaches the
+zip to a draft release.
+
 ## Demo
 
 `demo/demo.tscn` bounces a few hundred squares and traces each part of its

@@ -52,9 +52,10 @@ jobs:
         run: |
           set -euo pipefail
           library="addons/perfetto_trace/bin/libperfetto_trace.linux.editor.x86_64.so"
-          nm -D --defined-only "$library" | grep -q ' perfetto_trace_library_init$'
+          symbols="$(nm -D --defined-only "$library")"
+          grep -q ' perfetto_trace_library_init$' <<<"$symbols"
           # A Perfetto engine template has its own SDK in the process.
-          if nm -D --defined-only "$library" | grep -i ' [TW] .*perfetto' | grep -v perfetto_trace_library_init; then
+          if grep -i ' [TW] .*perfetto' <<<"$symbols" | grep -v perfetto_trace_library_init; then
             echo "::error::Perfetto symbols are exported from $library"
             exit 1
           fi

@@ -1,0 +1,164 @@
+# SPDX-FileCopyrightText: 2026 Kevin Coughlin
+#
+# SPDX-License-Identifier: MIT
+
+# Builds every library the addon names and packs addons/perfetto_trace into
+# one zip. Run by hand, it leaves the zip as a workflow artifact. On a v* tag
+# it also attaches the zip to a draft release for that tag.
+name: Package
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: package-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  # Ubuntu 22.04 for its glibc (2.35): a library runs on that or anything
+  # newer, not on anything older than where it was linked.
+  linux:
+    name: Linux ${{ matrix.arch }}
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86_64
+            runner: ubuntu-22.04
+          - arch: arm64
+            runner: ubuntu-22.04-arm
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y build-essential cmake ninja-build unzip
+
+      - name: Build
+        run: |
+          set -euo pipefail
+          for target in editor template_debug template_release; do
+            ./scripts/build.sh --target "$target"
+          done
+
+      - name: Collect the licenses of what the libraries contain
+        if: matrix.arch == 'x86_64'
+        run: |
+          set -euo pipefail
+          mkdir -p licenses
+          cp build-editor/_deps/perfetto_sdk-src/LICENSE licenses/perfetto-LICENSE
+          cp build-editor/_deps/godot-cpp-src/LICENSE.md licenses/godot-cpp-LICENSE.md
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: libs-linux-${{ matrix.arch }}
+          path: |
+            addons/perfetto_trace/bin/*.so
+            licenses/
+          if-no-files-found: error
+
+  android:
+    name: Android ${{ matrix.abi }}
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        abi: [arm64-v8a, x86_64]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y cmake ninja-build unzip
+
+      - name: Build
+        env:
+          ABI: ${{ matrix.abi }}
+        run: |
+          set -euo pipefail
+          export ANDROID_NDK_HOME="$ANDROID_NDK_LATEST_HOME"
+          for target in template_debug template_release; do
+            ./scripts/build.sh --target "$target" --android "$ABI"
+          done
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: libs-android-${{ matrix.abi }}
+          path: addons/perfetto_trace/bin/*.so
+          if-no-files-found: error
+
+  package:
+    name: Pack the addon
+    needs: [linux, android]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: libs-linux-*
+          merge-multiple: true
+
+      # An artifact of one folder's files holds them without the folder.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: libs-android-*
+          path: addons/perfetto_trace/bin
+          merge-multiple: true
+
+      - name: Pack
+        env:
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+          SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          if [[ "$REF_TYPE" == "tag" ]]; then
+            version="${REF_NAME#v}"
+          else
+            version="0.0.0-${SHA:0:7}"
+          fi
+          PERFETTO_LICENSE=licenses/perfetto-LICENSE \
+          GODOT_CPP_LICENSE=licenses/godot-cpp-LICENSE.md \
+            ./scripts/package.sh "$version" --require-all
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: godot-perfetto
+          path: dist/
+          if-no-files-found: error
+
+  # A draft: publishing it stays a person's decision.
+  release:
+    name: Draft release
+    if: github.ref_type == 'tag'
+    needs: package
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: godot-perfetto
+          path: dist
+
+      - name: Create the draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: gh release create "$TAG" --draft --verify-tag --generate-notes --title "$TAG" dist/*

@@ -35,19 +35,23 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 
 def find_shell(given: str | None) -> str:
     candidates = [given, os.environ.get("TRACE_PROCESSOR")]
-    candidates += [str(p) for p in sorted((REPO_ROOT / ".cache" / "tools").glob("*/trace_processor_shell"))]
+    candidates += [str(p) for p in sorted((REPO_ROOT / ".cache" / "tools").glob("*/trace_processor_shell*"))]
     candidates += [shutil.which("trace_processor_shell"), shutil.which("trace_processor")]
     for candidate in candidates:
-        if candidate and os.access(candidate, os.X_OK):
-            return candidate
+        for path in (candidate, f"{candidate}.exe") if candidate else ():
+            if os.path.isfile(path) and os.access(path, os.X_OK):
+                return path
     sys.exit("No trace_processor_shell found: run scripts/fetch_tools.sh, or pass --trace-processor.")
 
 
 def query(shell: str, trace: str, sql: str) -> list[dict[str, str]]:
-    with tempfile.NamedTemporaryFile("w", suffix=".sql") as f:
-        f.write(sql)
-        f.flush()
-        done = subprocess.run([shell, "-q", f.name, trace], capture_output=True, text=True)
+    # A file of its own, closed before the shell opens it: Windows refuses a
+    # second open of a NamedTemporaryFile.
+    with tempfile.TemporaryDirectory() as folder:
+        path = os.path.join(folder, "query.sql")
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(sql)
+        done = subprocess.run([shell, "-q", path, trace], capture_output=True, text=True, encoding="utf-8")
     if done.returncode != 0:
         sys.exit(f"trace_processor_shell failed:\n{done.stderr.strip()}")
     return list(csv.DictReader(io.StringIO(done.stdout)))

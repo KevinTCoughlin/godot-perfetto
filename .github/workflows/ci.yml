@@ -68,6 +68,57 @@ jobs:
             echo "::endgroup::"
           done
 
+  # In-process recording only on these two: the same tests without the
+  # system-service half.
+  windows:
+    name: Windows build and tests
+    runs-on: windows-2025
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Build
+        run: ./scripts/build.sh --target editor --werror
+
+      - name: Install Godot
+        run: |
+          set -euo pipefail
+          curl --fail --location --silent --show-error --retry 3 -o godot.zip \
+            "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable/Godot_v${GODOT_VERSION}-stable_win64.exe.zip"
+          unzip -q godot.zip -d "$RUNNER_TEMP/godot"
+        env:
+          GODOT_VERSION: 4.7.2
+
+      - name: Run the tests
+        run: GODOT="$RUNNER_TEMP/godot/Godot_v4.7.2-stable_win64_console.exe" ./scripts/run_tests.sh
+
+  macos:
+    name: macOS build and tests
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Build
+        run: ./scripts/build.sh --target editor --werror
+
+      - name: Install Godot
+        run: |
+          set -euo pipefail
+          curl --fail --location --silent --show-error --retry 3 -o godot.zip \
+            "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable/Godot_v${GODOT_VERSION}-stable_macos.universal.zip"
+          unzip -q godot.zip -d "$RUNNER_TEMP/godot"
+        env:
+          GODOT_VERSION: 4.7.2
+
+      - name: Run the tests
+        run: GODOT="$RUNNER_TEMP/godot/Godot.app/Contents/MacOS/Godot" ./scripts/run_tests.sh
+
   android:
     name: Android build (${{ matrix.abi }}, ${{ matrix.target }})
     runs-on: ubuntu-24.04

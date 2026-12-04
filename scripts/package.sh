@@ -37,7 +37,10 @@ if [[ "$missing" -gt 0 && "$REQUIRE_ALL" -eq 1 ]]; then
 	echo "$missing libraries are missing." >&2
 	exit 1
 fi
-if ! compgen -G "$ADDON/bin/*.so" >/dev/null; then
+shopt -s nullglob
+LIBRARIES=("$ADDON"/bin/*.so "$ADDON"/bin/*.dll "$ADDON"/bin/*.dylib)
+shopt -u nullglob
+if [[ "${#LIBRARIES[@]}" -eq 0 ]]; then
 	echo "No libraries in addons/perfetto_trace/bin: run scripts/build.sh first." >&2
 	exit 1
 fi
@@ -62,7 +65,7 @@ mkdir -p "$OUT_ADDON/bin" "$OUT_ADDON/licenses"
 cp "$ADDON"/perfetto_trace.gdextension "$ADDON"/perfetto_trace.gdextension.uid \
 	"$ADDON"/*.gd "$ADDON"/*.gd.uid "$ADDON"/plugin.cfg "$ADDON"/LICENSE "$ADDON"/README.md \
 	"$OUT_ADDON/"
-cp "$ADDON"/bin/.gdignore "$ADDON"/bin/*.so "$OUT_ADDON/bin/"
+cp "$ADDON"/bin/.gdignore "${LIBRARIES[@]}" "$OUT_ADDON/bin/"
 cp "$PERFETTO_LICENSE" "$OUT_ADDON/licenses/perfetto-LICENSE.txt"
 cp "$GODOT_CPP_LICENSE" "$OUT_ADDON/licenses/godot-cpp-LICENSE.md"
 cp "$REPO_ROOT/THIRD_PARTY_NOTICES.md" "$OUT_ADDON/licenses/"

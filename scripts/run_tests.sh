@@ -3,8 +3,9 @@
 #
 # SPDX-License-Identifier: MIT
 #
-# Runs the tests headlessly on Linux, against the library scripts/build.sh
-# built for the editor (`-t editor`):
+# Runs the tests headlessly against the library scripts/build.sh built for
+# the editor (`-t editor`). Step 1 runs everywhere; step 2 needs Perfetto's
+# Linux tools and is skipped on macOS and Windows.
 #
 #   1. In-process: tests/run_tests.gd records a trace to a file and
 #      tests/expect.py checks it with Perfetto's trace processor.
@@ -44,11 +45,23 @@ cleanup() {
 }
 trap cleanup EXIT
 
-# The game's user:// directory, kept out of the developer's own.
+PYTHON="${PYTHON:-}"
+if [[ -z "$PYTHON" ]]; then
+	PYTHON="$(command -v python3 || command -v python)"
+fi
+
+# The game's user:// directory, kept out of the developer's own (Linux; the
+# other platforms have no such switch, and the script overwrites its files).
 export XDG_DATA_HOME="$WORK/data"
 mkdir -p "$XDG_DATA_HOME"
+# Sets USER_DIR to where the game wrote its traces, from the line it prints.
 run_game() {
-	"$GODOT_BIN" --headless --path "$REPO_ROOT" --script res://tests/run_tests.gd
+	"$GODOT_BIN" --headless --path "$REPO_ROOT" --script res://tests/run_tests.gd 2>&1 | tee "$WORK/game.log"
+	USER_DIR="$(sed -n 's|^tests: recorded \(.*\)/test\.perfetto-trace.*$|\1|p' "$WORK/game.log" | tr -d '\r' | tail -1)"
+	if [[ -z "$USER_DIR" ]]; then
+		echo "The test script did not report a trace." >&2
+		return 1
+	fi
 }
 
 # The first headless run imports assets; it exits before any script runs.
@@ -56,23 +69,27 @@ run_game() {
 
 echo "== in-process recording"
 run_game
-USER_DIR="$(find "$XDG_DATA_HOME" -name test.perfetto-trace -printf '%h\n' | head -1)"
-python3 "$REPO_ROOT/tests/expect.py" "$TOOLS/trace_processor_shell" "$USER_DIR/test.perfetto-trace" \
+"$PYTHON" "$REPO_ROOT/tests/expect.py" "$TOOLS/trace_processor_shell" "$USER_DIR/test.perfetto-trace" \
 	--process "Godot Perfetto Demo"
-python3 "$REPO_ROOT/tests/expect.py" "$TOOLS/trace_processor_shell" "$USER_DIR/second.perfetto-trace" \
+"$PYTHON" "$REPO_ROOT/tests/expect.py" "$TOOLS/trace_processor_shell" "$USER_DIR/second.perfetto-trace" \
 	--only kept:ai
 # Never stopped: written when the game quit.
-python3 "$REPO_ROOT/tests/expect.py" "$TOOLS/trace_processor_shell" "$USER_DIR/quit.perfetto-trace" \
+"$PYTHON" "$REPO_ROOT/tests/expect.py" "$TOOLS/trace_processor_shell" "$USER_DIR/quit.perfetto-trace" \
 	--only recorded_at_quit:game
 
 echo "== scripts/summarize.py reads that trace"
-SUMMARY="$(TRACE_PROCESSOR="$TOOLS/trace_processor_shell" python3 "$REPO_ROOT/scripts/summarize.py" \
+SUMMARY="$(TRACE_PROCESSOR="$TOOLS/trace_processor_shell" "$PYTHON" "$REPO_ROOT/scripts/summarize.py" \
 	"$USER_DIR/test.perfetto-trace" --frame frame --budget-ms 0.05)"
 printf '%s\n' "$SUMMARY"
 grep -Eq '^  game +physics +3 ' <<<"$SUMMARY"
 grep -Eq '^  enemies +3 +10 +11 +12$' <<<"$SUMMARY"
 grep -Fq 'Frames (frame): 3, 3 over 0.05 ms' <<<"$SUMMARY"
 [[ "$(grep -c ' ms at .*: physics ' <<<"$SUMMARY")" -eq 3 ]]
+
+if [[ "$(uname -s)" != "Linux" ]]; then
+	echo "All tests passed (the system recording runs on Linux only)."
+	exit 0
+fi
 
 echo "== system recording through a private traced"
 export PERFETTO_PRODUCER_SOCK_NAME="$WORK/producer.sock"
@@ -93,7 +110,7 @@ sleep 1
 kill -INT "$RECORD_PID"
 wait "$RECORD_PID" || true
 RECORD_PID=""
-if ! python3 "$REPO_ROOT/tests/expect.py" "$TOOLS/trace_processor_shell" "$WORK/system.perfetto-trace" --system; then
+if ! "$PYTHON" "$REPO_ROOT/tests/expect.py" "$TOOLS/trace_processor_shell" "$WORK/system.perfetto-trace" --system; then
 	echo "--- perfetto ---" >&2; cat "$WORK/perfetto.log" >&2
 	echo "--- traced ---" >&2; cat "$WORK/traced.log" >&2
 	exit 1

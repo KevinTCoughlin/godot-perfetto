@@ -22,3 +22,16 @@ android.debug.arm64 = "res://addons/perfetto_trace/bin/libperfetto_trace.android
 android.release.arm64 = "res://addons/perfetto_trace/bin/libperfetto_trace.android.template_release.arm64.so"
 android.debug.x86_64 = "res://addons/perfetto_trace/bin/libperfetto_trace.android.template_debug.x86_64.so"
 android.release.x86_64 = "res://addons/perfetto_trace/bin/libperfetto_trace.android.template_release.x86_64.so"
+
+; Windows and macOS record in-process only: there is no system tracing
+; service to offer events to.
+windows.editor.x86_64 = "res://addons/perfetto_trace/bin/libperfetto_trace.windows.editor.x86_64.dll"
+windows.editor.arm64 = "res://addons/perfetto_trace/bin/libperfetto_trace.windows.editor.arm64.dll"
+windows.debug.x86_64 = "res://addons/perfetto_trace/bin/libperfetto_trace.windows.template_debug.x86_64.dll"
+windows.debug.arm64 = "res://addons/perfetto_trace/bin/libperfetto_trace.windows.template_debug.arm64.dll"
+windows.release.x86_64 = "res://addons/perfetto_trace/bin/libperfetto_trace.windows.template_release.x86_64.dll"
+windows.release.arm64 = "res://addons/perfetto_trace/bin/libperfetto_trace.windows.template_release.arm64.dll"
+
+macos.editor = "res://addons/perfetto_trace/bin/libperfetto_trace.macos.editor.universal.dylib"
+macos.debug = "res://addons/perfetto_trace/bin/libperfetto_trace.macos.template_debug.universal.dylib"
+macos.release = "res://addons/perfetto_trace/bin/libperfetto_trace.macos.template_release.universal.dylib"

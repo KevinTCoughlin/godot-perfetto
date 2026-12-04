@@ -112,10 +112,16 @@ func _run() -> void:
 	ai.begin_on("pathfinding", "request")
 	ai.end_on("pathfinding")
 
+	_portable(trace)
+
 	# One sample of each of Godot's monitors, as counters.
 	var monitors: Node = preload("res://addons/perfetto_trace/perfetto_monitors.gd").new()
 	monitors.monitors = {Performance.OBJECT_COUNT: "godot.objects"}
 	root.add_child(monitors)
+	monitors.sample()
+	# As on a platform with no library: nothing to sample, and no error.
+	monitors._trace = null
+	monitors._process(0.0)
 	monitors.sample()
 	monitors.free()
 
@@ -156,3 +162,56 @@ func _scoped(trace: Object, early: bool) -> void:
 		return
 	trace.begin("scoped_inner")
 	trace.end()
+
+
+## addons/perfetto_trace/trace.gd: the same API, with and without the library.
+func _portable(trace: Object) -> void:
+	var script: GDScript = load("res://addons/perfetto_trace/trace.gd")
+	var portable: Node = script.new()
+	_check(portable.is_available() and portable.is_enabled(), "the autoload finds the library")
+	portable.begin("portable", {"via": "autoload"})
+	portable.end()
+	_same_methods("PerfettoTrace", portable, "trace.gd")
+	_same_methods("PerfettoCategory", script.NoCategory.new("x"), "trace.gd's NoCategory")
+
+	# As on a platform with no library: every call is accepted and does nothing.
+	portable._trace = null
+	_check(not portable.is_available() and not portable.is_enabled(), "no library: not enabled")
+	portable.begin("dropped", {"a": 1})
+	portable.end()
+	portable.instant("dropped")
+	portable.counter("dropped", 1.0)
+	portable.begin_on("dropped", "dropped", {}, 1)
+	portable.instant_on("dropped", "dropped")
+	portable.end_on("dropped", 1)
+	_check(portable.scope("dropped") == null, "no library: no scope")
+	_check(portable.start_recording("user://x") == ERR_UNAVAILABLE, "no library: start")
+	_check(portable.stop_recording() == ERR_UNAVAILABLE, "no library: stop")
+	_check(not portable.is_recording(), "no library: not recording")
+	_check(portable.get_sdk_version() == "", "no library: no version")
+	var none: Object = portable.category("ai")
+	_check(none.get_name() == "ai" and not none.is_enabled(), "no library: a category that is off")
+	none.begin("dropped", {"a": 1})
+	none.end()
+	none.instant("dropped")
+	none.counter("dropped", 1.0)
+	none.begin_on("dropped", "dropped")
+	none.instant_on("dropped", "dropped")
+	none.end_on("dropped")
+	_check(none.scope("dropped") == null, "no library: no scope in a category")
+	portable.free()
+	_check(trace.is_enabled(), "the library itself is untouched")
+
+
+## Every method the native class binds exists on `stand_in` and takes as many
+## arguments, so a script written against one runs against the other.
+func _same_methods(native: String, stand_in: Object, what: String) -> void:
+	var have := {}
+	for method in stand_in.get_method_list():
+		have[method.name] = method.args.size()
+	for method in ClassDB.class_get_method_list(native, true):
+		_check(have.has(method.name), "%s has no %s()" % [what, method.name])
+		_check(
+			have.get(method.name, -1) == method.args.size(),
+			"%s.%s() takes a different number of arguments" % [what, method.name]
+		)

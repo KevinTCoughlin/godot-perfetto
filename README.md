@@ -38,8 +38,9 @@ slices, arguments or counters.
 
 This addon traces the events *your game* chooses to mark and needs no special
 template. The two
-combine: on a Perfetto template, one system trace holds the engine's
-`godot_*` categories and the game's `game` category.
+combine: on a Perfetto template, one system trace holds the engine's `godot`
+category and the game's `game` category (`configs/android.pbtxt` enables
+both).
 
 ## Install
 
@@ -48,9 +49,28 @@ combine: on a Perfetto template, one system trace holds the engine's
 2. That is all: the extension registers an engine singleton, `PerfettoTrace`.
    There is no plugin to enable and no autoload.
 
-On a platform with no library, `PerfettoTrace` does not exist. Code that must
-run everywhere should check `Engine.has_singleton("PerfettoTrace")` first, as
-`demo/demo.gd` does.
+### A game that also runs elsewhere
+
+On a platform with no library (Windows, macOS, iOS, the web), `PerfettoTrace`
+does not exist, and a script that names it does not compile there. For such a
+game, enable the **Perfetto Trace** plugin (Project Settings, Plugins). It
+adds an autoload, `Trace`, with the same methods: they go to the library
+where there is one and do nothing where there is not.
+
+```gdscript
+Trace.begin("spawn_wave", {"enemies": 40})
+spawn_wave()
+Trace.end()
+```
+
+It costs one more GDScript call per event. `Trace.is_available()` says
+whether the library loaded; `demo/demo.gd` is written this way. To name the
+autoload yourself, add `addons/perfetto_trace/trace.gd` under Project
+Settings, Globals, and leave the plugin off.
+
+Godot still logs three errors at startup about the missing library on those
+platforms. To silence them in an export, add
+`addons/perfetto_trace/*.gdextension` to that preset's exclude filter.
 
 ## API
 
@@ -148,6 +168,32 @@ select name, count(*) as n, avg(dur) / 1000 as avg_us, max(dur) / 1000 as max_us
 from slice where category = 'game' group by name order by max_us desc;
 ```
 
+### From the terminal
+
+`scripts/summarize.py` prints the same kind of answer without a viewer: every
+slice with its count, total, median, 95th percentile and longest, every
+counter's range, and, given the slice that wraps a frame, the frames over
+budget and what the worst ones spent their time on.
+
+```console
+$ scripts/summarize.py demo.perfetto-trace --frame demo_frame --categories game --worst 3
+Slices (ms)
+  category  name        count     total    median       p95   longest
+  game      demo_frame    378  1395.953     3.748     6.301    10.284
+  game      sort          378  1090.647     2.927     5.126     8.547
+  game      move          378   264.076     0.715     1.144     1.583
+  game      draw          378   215.074     0.606     0.927     1.110
+  ...
+Frames (demo_frame): 378, 0 over 16.67 ms; median 3.748, p99 6.542, longest 10.284 ms
+  10.284 ms at 6.539 s: sort 8.547, move 1.583
+  6.863 ms at 7.186 s: sort 5.160, move 1.394
+  6.618 ms at 7.735 s: sort 5.434, move 1.055
+```
+
+That is the demo on a Pixel 10 (rows trimmed). It needs Python 3.9+ and
+`trace_processor_shell`, which `scripts/fetch_tools.sh` downloads for Linux
+x86_64; elsewhere pass `--trace-processor`.
+
 ## What an event costs
 
 Measured from GDScript calling the singleton on Godot 4.7.2, in nanoseconds
@@ -206,8 +252,10 @@ building the Android library.
 Perfetto's `trace_processor_shell`: slice names and nesting, a worker
 thread's slice on its own thread, argument types, counter samples, scopes
 ended by a return, named-track slices closed from another thread, a monitor
-sample, a named category. It also checks a recording limited to one category
-and one left running when the game quits.
+sample, a named category, the `Trace` autoload (that it has every method the
+library binds, and that all of them are harmless with no library). It also checks a recording limited to one category
+and one left running when the game quits, and that `scripts/summarize.py`
+reads the trace.
 
 1. In-process, to a file.
 2. Through a private `traced`, recorded by the `perfetto` command line: the
@@ -216,13 +264,15 @@ and one left running when the game quits.
 By hand, on a Pixel 10 (Android 17, stock Godot 4.7.2 template): a system
 trace recorded with `scripts/record_android.sh` held the demo's slices and
 counters on the game thread beside scheduler and frame-timeline data, and the
-demo's RECORD button wrote a readable trace.
+demo's RECORD button wrote a readable trace. The same demo exported on
+Godot's own Perfetto template (4.7.2, debug) put the engine's `godot` slices
+(9,686 in six seconds) and the game's in one trace; with `godot_scripting`
+enabled as well, 573,597 script-call slices.
 
 Not tested: the class reference showing in the editor's help (it is compiled
 into the editor library; nothing looks at the help page), Godot versions other
 than 4.7.2 outside CI, the Android x86_64
-build on a device or emulator, a Perfetto engine template in the same
-process, Linux arm64.
+build on a device or emulator, Linux arm64.
 
 ## Limits
 

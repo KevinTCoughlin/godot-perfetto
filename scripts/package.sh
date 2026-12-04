@@ -60,7 +60,8 @@ trap 'rm -rf -- "$STAGE"' EXIT
 OUT_ADDON="$STAGE/addons/perfetto_trace"
 mkdir -p "$OUT_ADDON/bin" "$OUT_ADDON/licenses"
 cp "$ADDON"/perfetto_trace.gdextension "$ADDON"/perfetto_trace.gdextension.uid \
-	"$ADDON"/*.gd "$ADDON"/*.gd.uid "$ADDON"/LICENSE "$ADDON"/README.md "$OUT_ADDON/"
+	"$ADDON"/*.gd "$ADDON"/*.gd.uid "$ADDON"/plugin.cfg "$ADDON"/LICENSE "$ADDON"/README.md \
+	"$OUT_ADDON/"
 cp "$ADDON"/bin/.gdignore "$ADDON"/bin/*.so "$OUT_ADDON/bin/"
 cp "$PERFETTO_LICENSE" "$OUT_ADDON/licenses/perfetto-LICENSE.txt"
 cp "$GODOT_CPP_LICENSE" "$OUT_ADDON/licenses/godot-cpp-LICENSE.md"

@@ -101,6 +101,7 @@ def main() -> int:
         [("frame", 0, 1), ("physics", 1, 1)] * 3
         + [("checkpoint", 0, 1), ("worker_job", 0, 0)]
         + [("scoped", 0, 1), ("scoped", 0, 1), ("scoped_inner", 1, 1), ("closed_early", 0, 1)]
+        + [("portable", 0, 1)]
         + ([("left_out", 0, 1), ("recorded_at_quit", 0, 1)] if system else []),
     )
     check(

@@ -1,0 +1,43 @@
+# Changelog
+
+Notable changes, newest first. Versions follow [semantic versioning](https://semver.org);
+before 1.0 a minor version may change the API.
+
+## Unreleased
+
+Nothing has been released yet. The first release will contain:
+
+### The `PerfettoTrace` singleton
+
+- `begin()` / `end()`, `instant()` and `counter()` in the `game` category,
+  with arguments from a Dictionary.
+- `scope()`: a slice that ends when the returned `PerfettoScope` is released.
+- `begin_on()` / `end_on()` / `instant_on()`: events on a named,
+  process-wide track, for work that spans frames or threads.
+- `category(name)`: the same methods in a category of the game's own naming
+  (`PerfettoCategory`).
+- `start_recording(path, buffer_kb, categories)` / `stop_recording()`: an
+  in-process recording to a file. One still running when the game quits is
+  written then.
+- On Android and Linux the events are also offered to the system tracing
+  service, so a system trace holds them beside scheduler and frame data.
+- A class reference in the editor's help.
+
+### GDScript in the addon
+
+- `PerfettoMonitors`: Godot's performance monitors as counter tracks.
+- `trace.gd`, and a plugin that adds it as the `Trace` autoload: the same
+  API, doing nothing on a platform with no library.
+
+### Tools
+
+- `scripts/record_android.sh`: record a system trace on a device.
+- `scripts/summarize.py`: slice statistics, counter ranges and the worst
+  frames, from the terminal.
+- `scripts/build.sh`, `scripts/package.sh` and a `Package` workflow that
+  builds every library into one zip.
+
+### Platforms
+
+Android (arm64, x86_64), Linux (x86_64, arm64), Windows (x86_64, arm64) and
+macOS (universal). Godot 4.4 or newer. Built with Perfetto SDK v59.1.

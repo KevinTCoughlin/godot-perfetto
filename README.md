@@ -279,6 +279,10 @@ On a Galaxy S24 (Android 17, the same stock template): a system trace held the
 demo's slices, its `waves` track, `demo.detail` and the monitor counters at
 120 frames a second, and the RECORD button wrote a readable trace.
 
+All of that was debug exports. A release export (`template_release`, signed
+with a debug key) on both phones put the same slices and counters in a system
+trace.
+
 Not tested: the class reference showing in the editor's help (it is compiled
 into the editor library; nothing looks at the help page), Godot versions other
 than 4.7.2 outside CI, the Android x86_64

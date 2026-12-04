@@ -7,13 +7,13 @@ extends SceneTree
 ## is killed, and never starts a recording itself. The test's stand-in for
 ## the editor does that over the debugger connection.
 
-## At 60 frames a second, enough to fill the test's buffer in about a second
-## on any machine: a ring buffer has to hold more than the second between two
-## rewrites of the event names, or nothing in it can be read.
-const SLICES_A_FRAME := 200
-const GIVE_UP_AFTER_FRAMES := 60 * 60
+## Enough to fill the test's buffer in about two seconds, whatever frame rate
+## the machine manages: a ring buffer has to hold more than the second between
+## two rewrites of the event names, or nothing in it can be read.
+const SLICES_A_SECOND := 16000
+const GIVE_UP_AFTER_SECONDS := 120.0
 
-var _frames := 0
+var _emitted := 0
 
 
 func _initialize() -> void:
@@ -22,12 +22,14 @@ func _initialize() -> void:
 
 func _process(_delta: float) -> bool:
 	var trace: Object = Engine.get_singleton("PerfettoTrace")
-	for index in SLICES_A_FRAME:
-		trace.begin("debugger_frame", {"index": index})
+	var seconds := Time.get_ticks_usec() / 1e6
+	var due := int(seconds * SLICES_A_SECOND)
+	while _emitted < due:
+		trace.begin("debugger_frame", {"index": _emitted})
 		trace.end()
+		_emitted += 1
 	# A recording the debugger started is not the game's to stop.
 	var stopped: Error = trace.stop_recording()
 	if stopped != ERR_DOES_NOT_EXIST and stopped != ERR_ALREADY_IN_USE:
 		push_error("the game stopped the debugger's recording: %s" % error_string(stopped))
-	_frames += 1
-	return _frames > GIVE_UP_AFTER_FRAMES
+	return seconds > GIVE_UP_AFTER_SECONDS

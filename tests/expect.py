@@ -5,7 +5,8 @@
 """Check what Perfetto's trace processor reads out of a trace recorded by
 tests/run_tests.gd.
 
-    expect.py TRACE_PROCESSOR_SHELL TRACE [--process NAME | --system | --only NAME:CATEGORY...]
+    expect.py TRACE_PROCESSOR_SHELL TRACE [--process NAME | --system | --only NAME:CATEGORY... |
+              --wrapped NAME:CATEGORY...]
 
 Exit status 1, with what differed, unless the trace holds exactly the test's
 events: the slices and their nesting, the worker thread's slice on a thread of
@@ -62,6 +63,9 @@ def query(shell: str, trace: str, sql: str) -> list[dict[str, str]]:
     return list(csv.DictReader(io.StringIO(out)))
 
 
+WRAPPED = """
+select coalesce(sum(value), 0) as chunks from stats where name = 'traced_buf_chunks_overwritten';
+"""
 NAMES = """
 select s.name, s.category from slice s order by s.ts;
 """
@@ -92,6 +96,14 @@ def main() -> int:
         if not failures:
             print(summary)
         return 1 if failures else 0
+
+    if option == "--wrapped":
+        # A recording that outran its ring buffer: the oldest events are gone,
+        # and what is left is exactly these distinct slices, as name:category.
+        check("the ring buffer wrapped", int(query(shell, trace, WRAPPED)[0]["chunks"]) > 0, True)
+        names = sorted({f"{s['name']}:{s['category']}" for s in query(shell, trace, NAMES)})
+        check("the distinct slices in the trace", names, sorted(sys.argv[4:]))
+        return finish(f"trace ok: {', '.join(names)}")
 
     if option == "--only":
         # A recording of chosen categories, or one written at quit: exactly

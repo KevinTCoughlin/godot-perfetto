@@ -160,8 +160,31 @@ PerfettoTrace.start_recording("user://session.perfetto-trace")
 PerfettoTrace.stop_recording()
 ```
 
-The buffer is a ring: a long session keeps its most recent events. This trace
-holds the game's events only.
+The buffer is a ring (16 MiB unless you say otherwise): a long session keeps
+its most recent events. Give it room for more than a second of them: event
+names are written again once a second, and a buffer that turns over faster
+than that holds events no viewer can name. This trace holds the game's events
+only.
+
+**From the editor, with no code in the game.** Enable the plugin and run the
+project: the Debugger panel has a **Perfetto** tab.
+
+- **Record** / **Stop** start and collect a recording in the running game
+  over the debugger connection, so it works the same for a game on this
+  machine and one deployed to a device with remote debug.
+- **Buffer** and **Categories** (comma-separated; empty records them all) are
+  the arguments of `start_recording()`.
+- The trace is saved under `user://perfetto/`, the project's own data folder
+  on the editor's machine. **Open in Perfetto UI** serves that one file on
+  `127.0.0.1:9001` for a minute, to `ui.perfetto.dev` only, and opens the
+  browser: the page reads the trace from this machine and uploads nothing.
+  **Show in File Manager** is there for everything else.
+
+It needs a debug build (a release export has no debugger connection), and it
+is a recording inside the game: on Android, a system trace from
+`scripts/record_android.sh` is still the one with scheduler and frame data.
+While the tab is recording, the game's own `stop_recording()` returns
+`ERR_ALREADY_IN_USE` and leaves it alone.
 
 Open either file at [ui.perfetto.dev](https://ui.perfetto.dev), or query it
 with [`trace_processor`](https://perfetto.dev/docs/analysis/trace-processor):
@@ -265,6 +288,12 @@ library binds, and that all of them are harmless with no library). It also check
 and one left running when the game quits, and that `scripts/summarize.py`
 reads the trace.
 
+It then plays the editor to a second game process: a recording started,
+stopped and collected over a debugger connection, first by raw messages and
+then by pressing the Perfetto tab's own controls, with a buffer small enough
+to wrap; and the file server behind **Open in Perfetto UI** (preflight, CORS
+origin, one file, stops after serving it).
+
 1. In-process, to a file.
 2. Through a private `traced`, recorded by the `perfetto` command line: the
    path a system trace takes.
@@ -290,6 +319,11 @@ demo's slices, its `waves` track, `demo.detail` and the monitor counters at
 All of that was debug exports. A release export (`template_release`, signed
 with a debug key) on both phones put the same slices and counters in a system
 trace.
+
+The Perfetto tab was loaded in a headless editor (it is added to the debugger
+session without errors) and its controls are driven by the tests. Nobody has
+clicked it in the editor's window yet, or opened a trace in a browser from it,
+or used it against a phone.
 
 Not tested: the class reference showing in the editor's help (it is compiled
 into the editor library; nothing looks at the help page), Godot versions other

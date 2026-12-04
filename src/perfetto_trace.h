@@ -7,7 +7,9 @@
 #include <godot_cpp/classes/global_constants.hpp>
 #include <godot_cpp/classes/object.hpp>
 #include <godot_cpp/classes/ref_counted.hpp>
+#include <godot_cpp/variant/array.hpp>
 #include <godot_cpp/variant/dictionary.hpp>
+#include <godot_cpp/variant/packed_byte_array.hpp>
 #include <godot_cpp/variant/packed_string_array.hpp>
 #include <godot_cpp/variant/string.hpp>
 
@@ -144,7 +146,8 @@ public:
 	godot::Error start_recording(const godot::String &p_path, int64_t p_buffer_kb = 16384,
 			const godot::PackedStringArray &p_categories = godot::PackedStringArray());
 	/// Stop the recording and write the trace. ERR_DOES_NOT_EXIST when none
-	/// is running, or the file error.
+	/// is running, ERR_ALREADY_IN_USE when the one running was started from
+	/// the editor's debugger tab, or the file error.
 	godot::Error stop_recording();
 	bool is_recording() const;
 
@@ -154,12 +157,24 @@ public:
 	/// The Perfetto SDK this library was built with, such as `v59.1`.
 	godot::String get_sdk_version() const;
 
+	/// The editor's Perfetto debugger tab talks to the running game through
+	/// this: `start` [buffer_kb, categories], `stop` and `status`, answered
+	/// with `perfetto:state` and, after a stop, the trace in
+	/// `perfetto:trace_begin` / `trace_chunk` / `trace_end` messages.
+	bool _debugger_capture(const godot::String &p_message, const godot::Array &p_data);
+
 protected:
 	static void _bind_methods();
 
 private:
+	godot::Error start_session(const godot::String &p_path, int64_t p_buffer_kb, const godot::PackedStringArray &p_categories);
+	godot::Error stop_session(godot::PackedByteArray &r_bytes);
+	bool is_recording_for_debugger() const;
+	void send_debugger_state(godot::Error p_error) const;
+
 	mutable std::mutex session_mutex;
 	std::unique_ptr<perfetto::TracingSession> session;
+	/// Empty while the recording is one the editor's debugger asked for.
 	godot::String recording_path;
 };
 

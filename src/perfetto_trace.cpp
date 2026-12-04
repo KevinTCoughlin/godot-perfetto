@@ -6,6 +6,7 @@
 
 #include "trace_categories.h"
 
+#include <godot_cpp/classes/engine_debugger.hpp>
 #include <godot_cpp/classes/file_access.hpp>
 #include <godot_cpp/classes/project_settings.hpp>
 #include <godot_cpp/core/class_db.hpp>
@@ -31,6 +32,9 @@ namespace {
 
 constexpr int64_t MIN_BUFFER_KB = 64;
 constexpr int64_t MAX_BUFFER_KB = 1024 * 1024;
+constexpr int64_t DEFAULT_BUFFER_KB = 16384;
+constexpr int64_t DEBUGGER_CHUNK_BYTES = 256 * 1024;
+constexpr uint32_t INCREMENTAL_STATE_PERIOD_MS = 1000;
 
 #if defined(__ANDROID__) || defined(__linux__)
 constexpr bool SYSTEM_BACKEND = true;
@@ -296,8 +300,12 @@ void PerfettoCategory::_bind_methods() {
 PerfettoTrace::PerfettoTrace() = default;
 
 PerfettoTrace::~PerfettoTrace() {
-	// A game that quits while recording still gets its trace.
-	if (is_recording()) {
+	// A game that quits while recording still gets its trace. One the editor
+	// started has nowhere left to go.
+	if (is_recording_for_debugger()) {
+		PackedByteArray dropped;
+		stop_session(dropped);
+	} else if (is_recording()) {
 		stop_recording();
 	}
 }
@@ -375,6 +383,10 @@ Error PerfettoTrace::start_recording(const String &p_path, int64_t p_buffer_kb, 
 	ERR_FAIL_COND_V_MSG(p_path.is_empty(), ERR_INVALID_PARAMETER, "PerfettoTrace: a recording needs a path to be written to.");
 	ERR_FAIL_COND_V_MSG(p_buffer_kb < MIN_BUFFER_KB || p_buffer_kb > MAX_BUFFER_KB, ERR_INVALID_PARAMETER,
 			"PerfettoTrace: the buffer must be between 64 KiB and 1 GiB.");
+	return start_session(p_path, p_buffer_kb, p_categories);
+}
+
+Error PerfettoTrace::start_session(const String &p_path, int64_t p_buffer_kb, const PackedStringArray &p_categories) {
 	const std::lock_guard<std::mutex> lock(session_mutex);
 	if (session) {
 		return ERR_ALREADY_IN_USE;
@@ -382,6 +394,10 @@ Error PerfettoTrace::start_recording(const String &p_path, int64_t p_buffer_kb, 
 
 	perfetto::TraceConfig config;
 	config.add_buffers()->set_size_kb(static_cast<uint32_t>(p_buffer_kb));
+	// A ring buffer overwrites its oldest data, which is where each thread
+	// first wrote its event names and track descriptions. Without those the
+	// newer events cannot be read, so have them written again regularly.
+	config.mutable_incremental_state_config()->set_clear_period_ms(INCREMENTAL_STATE_PERIOD_MS);
 	auto *source = config.add_data_sources()->mutable_config();
 	source->set_name("track_event");
 	perfetto::protos::gen::TrackEventConfig track_events;
@@ -412,26 +428,22 @@ Error PerfettoTrace::start_recording(const String &p_path, int64_t p_buffer_kb, 
 }
 
 Error PerfettoTrace::stop_recording() {
-	std::unique_ptr<perfetto::TracingSession> stopping;
 	String path;
 	{
 		const std::lock_guard<std::mutex> lock(session_mutex);
 		if (!session) {
 			return ERR_DOES_NOT_EXIST;
 		}
-		stopping = std::move(session);
+		// A recording the editor's debugger started is the editor's to stop.
+		if (recording_path.is_empty()) {
+			return ERR_ALREADY_IN_USE;
+		}
 		path = recording_path;
-		recording_path = String();
 	}
-	godot_perfetto::TrackEvent::Flush();
-	stopping->StopBlocking();
-	const std::vector<char> trace = stopping->ReadTraceBlocking();
-	stopping.reset();
-
 	PackedByteArray bytes;
-	bytes.resize(static_cast<int64_t>(trace.size()));
-	if (!trace.empty()) {
-		std::memcpy(bytes.ptrw(), trace.data(), trace.size());
+	const Error stopped = stop_session(bytes);
+	if (stopped != OK) {
+		return stopped;
 	}
 	const Ref<FileAccess> file = FileAccess::open(path, FileAccess::WRITE);
 	if (file.is_null()) {
@@ -442,6 +454,86 @@ Error PerfettoTrace::stop_recording() {
 	const Error error = file->get_error();
 	file->close();
 	return error;
+}
+
+Error PerfettoTrace::stop_session(PackedByteArray &r_bytes) {
+	std::unique_ptr<perfetto::TracingSession> stopping;
+	{
+		const std::lock_guard<std::mutex> lock(session_mutex);
+		if (!session) {
+			return ERR_DOES_NOT_EXIST;
+		}
+		stopping = std::move(session);
+		recording_path = String();
+	}
+	godot_perfetto::TrackEvent::Flush();
+	stopping->StopBlocking();
+	const std::vector<char> trace = stopping->ReadTraceBlocking();
+	stopping.reset();
+
+	r_bytes.resize(static_cast<int64_t>(trace.size()));
+	if (!trace.empty()) {
+		std::memcpy(r_bytes.ptrw(), trace.data(), trace.size());
+	}
+	return OK;
+}
+
+bool PerfettoTrace::is_recording_for_debugger() const {
+	const std::lock_guard<std::mutex> lock(session_mutex);
+	return session != nullptr && recording_path.is_empty();
+}
+
+void PerfettoTrace::send_debugger_state(Error p_error) const {
+	Array state;
+	state.push_back(is_recording());
+	state.push_back(is_recording_for_debugger());
+	state.push_back(get_sdk_version());
+	state.push_back(static_cast<int64_t>(p_error));
+	EngineDebugger::get_singleton()->send_message("perfetto:state", state);
+}
+
+bool PerfettoTrace::_debugger_capture(const String &p_message, const Array &p_data) {
+	EngineDebugger *debugger = EngineDebugger::get_singleton();
+	if (p_message == "status") {
+		send_debugger_state(OK);
+		return true;
+	}
+	if (p_message == "start") {
+		const int64_t buffer_kb = p_data.size() > 0 ? static_cast<int64_t>(p_data[0]) : DEFAULT_BUFFER_KB;
+		const PackedStringArray categories = p_data.size() > 1 ? PackedStringArray(p_data[1]) : PackedStringArray();
+		if (buffer_kb < MIN_BUFFER_KB || buffer_kb > MAX_BUFFER_KB) {
+			send_debugger_state(ERR_INVALID_PARAMETER);
+		} else {
+			// No path: the trace goes back to the editor, not to a file here.
+			send_debugger_state(start_session(String(), buffer_kb, categories));
+		}
+		return true;
+	}
+	if (p_message == "stop") {
+		if (!is_recording_for_debugger()) {
+			send_debugger_state(ERR_DOES_NOT_EXIST);
+			return true;
+		}
+		PackedByteArray bytes;
+		const Error stopped = stop_session(bytes);
+		if (stopped != OK) {
+			send_debugger_state(stopped);
+			return true;
+		}
+		// In pieces: one debugger message has a size limit well under a trace.
+		Array begin;
+		begin.push_back(bytes.size());
+		debugger->send_message("perfetto:trace_begin", begin);
+		for (int64_t offset = 0; offset < bytes.size(); offset += DEBUGGER_CHUNK_BYTES) {
+			Array chunk;
+			chunk.push_back(bytes.slice(offset, MIN(offset + DEBUGGER_CHUNK_BYTES, bytes.size())));
+			debugger->send_message("perfetto:trace_chunk", chunk);
+		}
+		debugger->send_message("perfetto:trace_end", Array());
+		send_debugger_state(OK);
+		return true;
+	}
+	return false;
 }
 
 bool PerfettoTrace::is_recording() const {
@@ -470,6 +562,7 @@ void PerfettoTrace::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("category", "name"), &PerfettoTrace::category);
 	ClassDB::bind_method(D_METHOD("start_recording", "path", "buffer_kb", "categories"), &PerfettoTrace::start_recording, DEFVAL(16384), DEFVAL(PackedStringArray()));
 	ClassDB::bind_method(D_METHOD("stop_recording"), &PerfettoTrace::stop_recording);
+	ClassDB::bind_method(D_METHOD("_debugger_capture", "message", "data"), &PerfettoTrace::_debugger_capture);
 	ClassDB::bind_method(D_METHOD("is_recording"), &PerfettoTrace::is_recording);
 	ClassDB::bind_method(D_METHOD("has_system_backend"), &PerfettoTrace::has_system_backend);
 	ClassDB::bind_method(D_METHOD("get_sdk_version"), &PerfettoTrace::get_sdk_version);

@@ -113,6 +113,7 @@ func _run() -> void:
 	ai.end_on("pathfinding")
 
 	_portable(trace)
+	_trace_server()
 
 	# One sample of each of Godot's monitors, as counters.
 	var monitors: Node = preload("res://addons/perfetto_trace/perfetto_monitors.gd").new()
@@ -210,8 +211,71 @@ func _same_methods(native: String, stand_in: Object, what: String) -> void:
 	for method in stand_in.get_method_list():
 		have[method.name] = method.args.size()
 	for method in ClassDB.class_get_method_list(native, true):
+		# Not part of the API a game calls.
+		if method.name.begins_with("_"):
+			continue
 		_check(have.has(method.name), "%s has no %s()" % [what, method.name])
 		_check(
 			have.get(method.name, -1) == method.args.size(),
 			"%s.%s() takes a different number of arguments" % [what, method.name]
 		)
+
+
+## addons/perfetto_trace/trace_server.gd: one file, to the Perfetto UI only.
+func _trace_server() -> void:
+	var server: RefCounted = load("res://addons/perfetto_trace/trace_server.gd").new()
+	var bytes := PackedByteArray()
+	bytes.resize(300_000)
+	for index in bytes.size():
+		bytes[index] = index % 251
+	var address: String = server.serve(bytes, "a trace.perfetto-trace")
+	if address.is_empty():
+		_failures.append("the trace server could not listen on 127.0.0.1:9001")
+		return
+	_check(
+		address == "https://ui.perfetto.dev/#!/?url=http://127.0.0.1:9001/a%20trace.perfetto-trace",
+		"the address for the Perfetto UI: %s" % address
+	)
+	var preflight := _http(server, "OPTIONS /a%20trace.perfetto-trace HTTP/1.1")
+	_check(
+		preflight.begins_with("HTTP/1.1 204"), "a preflight is answered: %s" % preflight.left(40)
+	)
+	_check(
+		preflight.contains("Access-Control-Allow-Origin: https://ui.perfetto.dev\r\n"),
+		"only the Perfetto UI may read it"
+	)
+	_check(_http(server, "GET /other HTTP/1.1").begins_with("HTTP/1.1 404"), "no other path")
+	_check(server.is_serving(), "still serving before the trace is fetched")
+	var answer := _http_bytes(server, "GET /a%20trace.perfetto-trace HTTP/1.1")
+	var split := answer.get_string_from_ascii().find("\r\n\r\n")
+	_check(
+		answer.slice(0, split).get_string_from_ascii().contains("Content-Length: 300000"), "length"
+	)
+	_check(answer.slice(split + 4) == bytes, "the trace arrives whole")
+	_check(not server.is_serving(), "it stops once the trace is fetched")
+
+
+func _http(server: RefCounted, request_line: String) -> String:
+	return _http_bytes(server, request_line).get_string_from_ascii()
+
+
+## One request to the trace server, polled by hand as the editor would.
+func _http_bytes(server: RefCounted, request_line: String) -> PackedByteArray:
+	var client := StreamPeerTCP.new()
+	client.connect_to_host("127.0.0.1", 9001)
+	var sent := false
+	var answer := PackedByteArray()
+	var deadline := Time.get_ticks_msec() + 5000
+	while Time.get_ticks_msec() < deadline:
+		server.poll()
+		client.poll()
+		var status := client.get_status()
+		if status == StreamPeerTCP.STATUS_CONNECTED and not sent:
+			client.put_data(("%s\r\nHost: 127.0.0.1:9001\r\n\r\n" % request_line).to_utf8_buffer())
+			sent = true
+		if status == StreamPeerTCP.STATUS_CONNECTED and client.get_available_bytes() > 0:
+			answer.append_array(client.get_data(client.get_available_bytes())[1])
+		if sent and status != StreamPeerTCP.STATUS_CONNECTED:
+			break
+		OS.delay_msec(2)
+	return answer

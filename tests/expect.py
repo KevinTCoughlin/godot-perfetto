@@ -5,7 +5,7 @@
 """Check what Perfetto's trace processor reads out of a trace recorded by
 tests/run_tests.gd.
 
-    expect.py TRACE_PROCESSOR_SHELL TRACE [--process NAME]
+    expect.py TRACE_PROCESSOR_SHELL TRACE [--process NAME | --system | --only NAME:CATEGORY...]
 
 Exit status 1, with what differed, unless the trace holds exactly the test's
 events: the slices and their nesting, the worker thread's slice on a thread of
@@ -43,7 +43,7 @@ order by s.ts, s.depth;
 COUNTERS = """
 select ct.name, c.value
 from counter c join counter_track ct on c.track_id = ct.id
-where ct.name in ('enemies', 'godot.objects')
+where ct.name in ('enemies', 'godot.objects', 'agents')
 order by c.ts;
 """
 
@@ -56,14 +56,43 @@ def query(shell: str, trace: str, sql: str) -> list[dict[str, str]]:
     return list(csv.DictReader(io.StringIO(out)))
 
 
+NAMES = """
+select s.name, s.category from slice s order by s.ts;
+"""
+AI = """
+select s.name, s.depth, coalesce(pt.name, 'thread') as track
+from slice s left join process_track pt on s.track_id = pt.id
+where s.category = 'ai'
+order by s.ts, s.depth;
+"""
+
+
 def main() -> int:
     shell, trace = sys.argv[1], sys.argv[2]
-    process = sys.argv[4] if len(sys.argv) > 4 and sys.argv[3] == "--process" else None
+    option = sys.argv[3] if len(sys.argv) > 3 else None
+    process = sys.argv[4] if len(sys.argv) > 4 and option == "--process" else None
+    # A system session outlives the test's own recordings, so it also holds
+    # what the test emits after its first one stops.
+    system = option == "--system"
     failures: list[str] = []
 
     def check(what: str, got: object, want: object) -> None:
         if got != want:
             failures.append(f"{what}:\n  got  {got}\n  want {want}")
+
+    def finish(summary: str) -> int:
+        for failure in failures:
+            print(f"FAIL {failure}", file=sys.stderr)
+        if not failures:
+            print(summary)
+        return 1 if failures else 0
+
+    if option == "--only":
+        # A recording of chosen categories, or one written at quit: exactly
+        # these slices, as name:category.
+        names = [f"{s['name']}:{s['category']}" for s in query(shell, trace, NAMES)]
+        check("the slices in the trace", names, sys.argv[4:])
+        return finish(f"trace ok: only {', '.join(names)}")
 
     slices = query(shell, trace, SLICES)
     check(
@@ -71,9 +100,14 @@ def main() -> int:
         [(s["name"], int(s["depth"]), int(s["main"])) for s in slices],
         [("frame", 0, 1), ("physics", 1, 1)] * 3
         + [("checkpoint", 0, 1), ("worker_job", 0, 0)]
-        + [("scoped", 0, 1), ("scoped", 0, 1), ("scoped_inner", 1, 1), ("closed_early", 0, 1)],
+        + [("scoped", 0, 1), ("scoped", 0, 1), ("scoped_inner", 1, 1), ("closed_early", 0, 1)]
+        + ([("left_out", 0, 1), ("recorded_at_quit", 0, 1)] if system else []),
     )
-    check("every slice but the instant has a duration", [s["name"] for s in slices if s["timed"] == "0"], ["checkpoint"])
+    check(
+        "every slice but the instants has a duration",
+        [s["name"] for s in slices if s["timed"] == "0"],
+        ["checkpoint"] + (["left_out", "recorded_at_quit"] if system else []),
+    )
 
     tracks = query(shell, trace, TRACK_SLICES)
     check(
@@ -112,6 +146,13 @@ def main() -> int:
         [("debug.gate", "2")],
     )
 
+    check(
+        "the ai category's slices (name, depth, track)",
+        [(s["name"], int(s["depth"]), s["track"]) for s in query(shell, trace, AI)],
+        [("plan", 0, "thread"), ("replan", 1, "thread"), ("scoped", 0, "thread"), ("request", 0, "pathfinding")]
+        + ([("kept", 0, "thread")] if system else []),
+    )
+
     counters = query(shell, trace, COUNTERS)
     check(
         "counter samples",
@@ -121,11 +162,11 @@ def main() -> int:
     nodes = [float(c["value"]) for c in counters if c["name"] == "godot.objects"]
     check("one sample of the object-count monitor, above zero", len(nodes) == 1 and nodes[0] > 0.0, True)
 
-    for failure in failures:
-        print(f"FAIL {failure}", file=sys.stderr)
-    if not failures:
-        print(f"trace ok: {len(slices)} thread slices, {len(tracks)} track slices, {len(args)} arguments, {len(counters)} counter samples")
-    return 1 if failures else 0
+    check("the ai category's counter", [float(c["value"]) for c in counters if c["name"] == "agents"], [3.0])
+    return finish(
+        f"trace ok: {len(slices)} thread slices, {len(tracks)} track slices, "
+        f"{len(args)} arguments, {len(counters)} counter samples"
+    )
 
 
 if __name__ == "__main__":

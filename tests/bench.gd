@@ -34,7 +34,18 @@ func _initialize() -> void:
 			trace.begin_on("track", "slice")
 			trace.end_on("track")
 	)
+	var ai: Object = trace.category("ai")
+	var on_category := _time(
+		func() -> void:
+			ai.begin("slice")
+			ai.end()
+	)
 	trace.stop_recording()
+	var off_category := _time(
+		func() -> void:
+			ai.begin("slice")
+			ai.end()
+	)
 	var off_scope := _time(func() -> void: var _scope: Object = trace.scope("slice"))
 	print("bench: empty call %.0f ns" % empty)
 	print("bench: begin+end, no session %.0f ns" % (off - empty))
@@ -43,6 +54,8 @@ func _initialize() -> void:
 	print("bench: scope, no session %.0f ns" % (off_scope - empty))
 	print("bench: scope, recording %.0f ns" % (on_scope - empty))
 	print("bench: begin_on+end_on, recording %.0f ns" % (on_track - empty))
+	print("bench: named category begin+end, no session %.0f ns" % (off_category - empty))
+	print("bench: named category begin+end, recording %.0f ns" % (on_category - empty))
 	quit(0)
 
 

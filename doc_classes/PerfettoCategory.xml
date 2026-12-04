@@ -1,0 +1,101 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="PerfettoCategory" inherits="RefCounted" api_type="extension" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="https://raw.githubusercontent.com/godotengine/godot/master/doc/class.xsd">
+	<brief_description>
+		The same events as [PerfettoTrace], in a category of the game's own naming.
+	</brief_description>
+	<description>
+		Made by [method PerfettoTrace.category]. A tracing session records or leaves out a category by its name, so verbose instrumentation can stay in the game and out of most traces.
+		[codeblock]
+		var ai := PerfettoTrace.category("ai")
+
+		func think() -&gt; void:
+		    ai.begin("plan")
+		    plan()
+		    ai.end()
+		[/codeblock]
+		Keep the object: making one for each event costs more than the event.
+	</description>
+	<tutorials>
+		<link title="Project page: recording and reading a trace">https://github.com/KevinTCoughlin/godot-perfetto</link>
+	</tutorials>
+	<methods>
+		<method name="begin">
+			<return type="void" />
+			<param index="0" name="name" type="String" />
+			<param index="1" name="args" type="Dictionary" default="{}" />
+			<description>
+				As [method PerfettoTrace.begin], in this category.
+			</description>
+		</method>
+		<method name="begin_on">
+			<return type="void" />
+			<param index="0" name="track" type="String" />
+			<param index="1" name="name" type="String" />
+			<param index="2" name="args" type="Dictionary" default="{}" />
+			<param index="3" name="id" type="int" default="0" />
+			<description>
+				As [method PerfettoTrace.begin_on], in this category.
+			</description>
+		</method>
+		<method name="counter">
+			<return type="void" />
+			<param index="0" name="name" type="String" />
+			<param index="1" name="value" type="float" />
+			<description>
+				As [method PerfettoTrace.counter], in this category. A counter track is found by its name alone: two categories writing the same name write the same track.
+			</description>
+		</method>
+		<method name="end">
+			<return type="void" />
+			<description>
+				Closes the calling thread's innermost open slice of this category.
+			</description>
+		</method>
+		<method name="end_on">
+			<return type="void" />
+			<param index="0" name="track" type="String" />
+			<param index="1" name="id" type="int" default="0" />
+			<description>
+				As [method PerfettoTrace.end_on], in this category.
+			</description>
+		</method>
+		<method name="get_name" qualifiers="const">
+			<return type="String" />
+			<description>
+				Returns the category's name.
+			</description>
+		</method>
+		<method name="instant">
+			<return type="void" />
+			<param index="0" name="name" type="String" />
+			<param index="1" name="args" type="Dictionary" default="{}" />
+			<description>
+				As [method PerfettoTrace.instant], in this category.
+			</description>
+		</method>
+		<method name="instant_on">
+			<return type="void" />
+			<param index="0" name="track" type="String" />
+			<param index="1" name="name" type="String" />
+			<param index="2" name="args" type="Dictionary" default="{}" />
+			<param index="3" name="id" type="int" default="0" />
+			<description>
+				As [method PerfettoTrace.instant_on], in this category.
+			</description>
+		</method>
+		<method name="is_enabled" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] while any session is recording this category.
+			</description>
+		</method>
+		<method name="scope">
+			<return type="PerfettoScope" />
+			<param index="0" name="name" type="String" />
+			<param index="1" name="args" type="Dictionary" default="{}" />
+			<description>
+				As [method PerfettoTrace.scope], in this category.
+			</description>
+		</method>
+	</methods>
+</class>

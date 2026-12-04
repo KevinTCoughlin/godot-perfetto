@@ -1,0 +1,22 @@
+# SPDX-FileCopyrightText: 2026 Kevin Coughlin
+#
+# SPDX-License-Identifier: MIT
+#
+# The system session scripts/run_tests.sh records: the `game` category and the
+# test's own `ai` category.
+
+buffers {
+  size_kb: 32768
+  fill_policy: RING_BUFFER
+}
+data_sources {
+  config {
+    name: "track_event"
+    track_event_config {
+      disabled_categories: "*"
+      enabled_categories: "game"
+      enabled_categories: "ai"
+    }
+  }
+}
+duration_ms: 30000

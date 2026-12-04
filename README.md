@@ -54,7 +54,7 @@ run everywhere should check `Engine.has_singleton("PerfettoTrace")` first, as
 
 ## API
 
-Everything is on the `PerfettoTrace` singleton, in one category, `game`.
+Everything is on the `PerfettoTrace` singleton, in the category `game`.
 Every method may be called from any thread. The editor's help (F1,
 "PerfettoTrace") has the same reference.
 
@@ -69,8 +69,9 @@ Every method may be called from any thread. The editor's help (F1,
 | `end_on(track, id = 0)` | Closes that track's innermost open slice, from any thread. |
 | `instant_on(track, name, args = {}, id = 0)` | A point in time on that track. |
 | `is_enabled()` | Whether any session is recording `game` now. Check it before building an expensive name or `args`. |
-| `start_recording(path, buffer_kb = 16384)` | Starts an in-process recording into a ring buffer; `user://` paths work. |
-| `stop_recording()` | Stops it and writes the trace file. |
+| `category(name)` | A `PerfettoCategory`: the same event methods, in a category of your own naming. |
+| `start_recording(path, buffer_kb = 16384, categories = [])` | Starts an in-process recording into a ring buffer; `user://` paths work. Every category, or only those named. |
+| `stop_recording()` | Stops it and writes the trace file. A recording still running when the game quits is written then. |
 | `is_recording()` | Whether an in-process recording is running. |
 | `has_system_backend()` | Whether this build also offers events to the system tracing service (Android, Linux). |
 | `get_sdk_version()` | The Perfetto SDK the library was built with. |
@@ -78,6 +79,25 @@ Every method may be called from any thread. The editor's help (F1,
 `begin()` and `end()` pair up per thread. Slices on one named track must
 nest; give ones that overlap (two downloads at once) different `id`s, and each
 gets a track of its own under the same name.
+
+### Categories
+
+A session records or leaves out a category by name, so verbose
+instrumentation can stay in the game and out of most traces:
+
+```gdscript
+var ai := PerfettoTrace.category("ai")  # keep it; do not make one per event
+
+func think() -> void:
+	ai.begin("plan")
+	plan()
+	ai.end()
+```
+
+`PerfettoTrace.start_recording(path, 16384, ["game"])` then leaves `ai` out,
+and a system trace takes it with `enabled_categories: "ai"` beside `"game"` in
+its config (`configs/*.pbtxt` enable `game` only). In `tests/bench.gd` a named
+category's events cost the same as `game`'s, within the noise.
 
 ### Godot's monitors as counters
 
@@ -183,7 +203,8 @@ building the Android library.
 Perfetto's `trace_processor_shell`: slice names and nesting, a worker
 thread's slice on its own thread, argument types, counter samples, scopes
 ended by a return, named-track slices closed from another thread, a monitor
-sample.
+sample, a named category. It also checks a recording limited to one category
+and one left running when the game quits.
 
 1. In-process, to a file.
 2. Through a private `traced`, recorded by the `perfetto` command line: the
@@ -202,7 +223,6 @@ process, Linux arm64.
 
 ## Limits
 
-- One category, `game`. Custom categories are not exposed yet.
 - No release binaries, no Asset Library entry.
 - Android and Linux only.
 - The system backend needs a tracing service to talk to. Android runs one by

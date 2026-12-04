@@ -25,8 +25,7 @@ frame slow" can be read off one screen at [ui.perfetto.dev](https://ui.perfetto.
 **Status: early.** It works on Android (arm64, x86_64), Linux, Windows and
 macOS, and is tested as described under [Testing](#testing). Android and
 Linux can put the game's events in a system trace; Windows and macOS record
-in-process to a file. There are no release binaries yet: you build the
-library yourself. iOS and the web have no build.
+in-process to a file. iOS and the web have no build.
 
 ## How this differs from Godot's own Perfetto support
 
@@ -45,8 +44,11 @@ both).
 
 ## Install
 
-1. Build the library (below) or copy a built `addons/perfetto_trace/` folder
-   into your project.
+1. Download `godot-perfetto-VERSION.zip` from the
+   [latest release](https://github.com/KevinTCoughlin/godot-perfetto/releases/latest)
+   and unpack it at the root of your project: it holds one folder,
+   `addons/perfetto_trace/`, with the libraries for every supported platform.
+   Or [build them](#build) yourself.
 2. That is all: the extension registers an engine singleton, `PerfettoTrace`.
    Nothing has to be enabled.
 
@@ -355,7 +357,7 @@ build on a device or emulator, Linux arm64.
 
 ## Limits
 
-- No release binaries, no Asset Library entry.
+- No Asset Library entry.
 - No iOS or web build.
 - Windows and macOS have no system tracing service to offer events to:
   `start_recording()` is the way to a trace there.

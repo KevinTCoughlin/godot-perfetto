@@ -3,9 +3,9 @@
 Notable changes, newest first. Versions follow [semantic versioning](https://semver.org);
 before 1.0 a minor version may change the API.
 
-## Unreleased
+## 0.1.0
 
-Nothing has been released yet. The first release will contain:
+The first release.
 
 ### The `PerfettoTrace` singleton
 

@@ -26,9 +26,13 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Android")
     set(PERFETTO_TRACE_PLATFORM "android")
 elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     set(PERFETTO_TRACE_PLATFORM "linux")
+elseif(CMAKE_SYSTEM_NAME STREQUAL "Windows")
+    set(PERFETTO_TRACE_PLATFORM "windows")
+elseif(CMAKE_SYSTEM_NAME STREQUAL "Darwin")
+    set(PERFETTO_TRACE_PLATFORM "macos")
 else()
     message(FATAL_ERROR
-        "No build for ${CMAKE_SYSTEM_NAME} yet: Android and Linux only.")
+        "No build for ${CMAKE_SYSTEM_NAME}: Android, Linux, Windows and macOS only.")
 endif()
 
 if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
@@ -79,9 +83,17 @@ endif()
 # The SDK is third-party: its own warnings are not this project's.
 add_library(perfetto_sdk STATIC "${perfetto_sdk_SOURCE_DIR}/perfetto.cc")
 target_include_directories(perfetto_sdk SYSTEM PUBLIC "${perfetto_sdk_SOURCE_DIR}")
-target_compile_options(perfetto_sdk PRIVATE -w)
 find_package(Threads REQUIRED)
 target_link_libraries(perfetto_sdk PUBLIC Threads::Threads)
+if(MSVC)
+    # One translation unit with more sections than the default object format
+    # holds; and windows.h must not define min/max under the SDK's own.
+    target_compile_options(perfetto_sdk PRIVATE /w /bigobj /permissive-)
+    target_compile_definitions(perfetto_sdk PUBLIC NOMINMAX WIN32_LEAN_AND_MEAN)
+    target_link_libraries(perfetto_sdk PUBLIC ws2_32)
+else()
+    target_compile_options(perfetto_sdk PRIVATE -w)
+endif()
 if(PERFETTO_TRACE_PLATFORM STREQUAL "android")
     target_link_libraries(perfetto_sdk PUBLIC log)
 endif()
@@ -115,9 +127,16 @@ endif()
 
 # Drop what the game never calls: the SDK is one translation unit, most of
 # which a producer does not use.
-target_compile_options(perfetto_sdk PRIVATE -ffunction-sections -fdata-sections)
-target_link_options(perfetto_trace PRIVATE -Wl,--gc-sections -Wl,--exclude-libs,ALL
-    $<$<CONFIG:Release>:-s>)
+if(MSVC)
+    target_compile_options(perfetto_sdk PRIVATE /Gy /Gw)
+    target_link_options(perfetto_trace PRIVATE $<$<CONFIG:Release>:/OPT:REF /OPT:ICF>)
+elseif(APPLE)
+    target_link_options(perfetto_trace PRIVATE -Wl,-dead_strip $<$<CONFIG:Release>:-Wl,-x>)
+else()
+    target_compile_options(perfetto_sdk PRIVATE -ffunction-sections -fdata-sections)
+    target_link_options(perfetto_trace PRIVATE -Wl,--gc-sections -Wl,--exclude-libs,ALL
+        $<$<CONFIG:Release>:-s>)
+endif()
 
 # godot-cpp's headers warn under -Wextra -Wpedantic; mark them as system
 # headers so the warnings below apply to this project's code only.
@@ -130,18 +149,22 @@ get_target_property(PERFETTO_TRACE_GODOT_CPP_INCLUDES
 set_target_properties(${PERFETTO_TRACE_GODOT_CPP_TARGET} PROPERTIES
     INTERFACE_SYSTEM_INCLUDE_DIRECTORIES "${PERFETTO_TRACE_GODOT_CPP_INCLUDES}")
 
-target_compile_options(perfetto_trace PRIVATE
-    -Wall -Wextra -Wpedantic
-    -Wshadow
-    -Wconversion
-    -Wsign-conversion
-    -Wold-style-cast
-    -Wformat=2
-    -Wimplicit-fallthrough
-    -Wnon-virtual-dtor
-    -Woverloaded-virtual
-    -Wnull-dereference
-)
+if(MSVC)
+    target_compile_options(perfetto_trace PRIVATE /W4 /permissive- /bigobj)
+else()
+    target_compile_options(perfetto_trace PRIVATE
+        -Wall -Wextra -Wpedantic
+        -Wshadow
+        -Wconversion
+        -Wsign-conversion
+        -Wold-style-cast
+        -Wformat=2
+        -Wimplicit-fallthrough
+        -Wnon-virtual-dtor
+        -Woverloaded-virtual
+        -Wnull-dereference
+    )
+endif()
 
 # GCC 13 reports the SDK's own inlined std::vector code (TrackEvent::Register)
 # as out of bounds from this project's translation unit, system header or not.
@@ -153,17 +176,25 @@ endif()
 # source build. CI turns it on.
 option(PERFETTO_TRACE_WERROR "Treat compiler warnings as errors" OFF)
 if(PERFETTO_TRACE_WERROR)
-    target_compile_options(perfetto_trace PRIVATE -Werror)
+    target_compile_options(perfetto_trace PRIVATE $<IF:$<BOOL:${MSVC}>,/WX,-Werror>)
 endif()
 
 # Godot resolves libraries by the `<name>.<platform>.<target>.<arch>`
 # convention declared in addons/perfetto_trace/perfetto_trace.gdextension.
-if(CMAKE_SYSTEM_PROCESSOR STREQUAL "x86_64" OR CMAKE_SYSTEM_PROCESSOR STREQUAL "AMD64")
+set(PERFETTO_TRACE_PROCESSOR "${CMAKE_SYSTEM_PROCESSOR}")
+if(CMAKE_GENERATOR_PLATFORM)
+    # Visual Studio: the target is the -A platform, not the build machine.
+    set(PERFETTO_TRACE_PROCESSOR "${CMAKE_GENERATOR_PLATFORM}")
+endif()
+string(TOLOWER "${PERFETTO_TRACE_PROCESSOR}" PERFETTO_TRACE_PROCESSOR)
+if("x86_64" IN_LIST CMAKE_OSX_ARCHITECTURES AND "arm64" IN_LIST CMAKE_OSX_ARCHITECTURES)
+    set(PERFETTO_TRACE_ARCH "universal")
+elseif(PERFETTO_TRACE_PROCESSOR MATCHES "^(x86_64|amd64|x64)$")
     set(PERFETTO_TRACE_ARCH "x86_64")
-elseif(CMAKE_SYSTEM_PROCESSOR MATCHES "^(aarch64|arm64)$")
+elseif(PERFETTO_TRACE_PROCESSOR MATCHES "^(aarch64|arm64)$")
     set(PERFETTO_TRACE_ARCH "arm64")
 else()
-    set(PERFETTO_TRACE_ARCH "${CMAKE_SYSTEM_PROCESSOR}")
+    set(PERFETTO_TRACE_ARCH "${PERFETTO_TRACE_PROCESSOR}")
 endif()
 
 set(PERFETTO_TRACE_OUTPUT_NAME
@@ -172,7 +203,18 @@ set_target_properties(perfetto_trace PROPERTIES
     PREFIX "lib"
     OUTPUT_NAME "${PERFETTO_TRACE_OUTPUT_NAME}"
     LIBRARY_OUTPUT_DIRECTORY "${CMAKE_SOURCE_DIR}/addons/perfetto_trace/bin"
+    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_SOURCE_DIR}/addons/perfetto_trace/bin"
 )
+# A multi-config generator (Visual Studio) would add a folder per config.
+foreach(config DEBUG RELEASE RELWITHDEBINFO MINSIZEREL)
+    set_target_properties(perfetto_trace PROPERTIES
+        LIBRARY_OUTPUT_DIRECTORY_${config} "${CMAKE_SOURCE_DIR}/addons/perfetto_trace/bin"
+        RUNTIME_OUTPUT_DIRECTORY_${config} "${CMAKE_SOURCE_DIR}/addons/perfetto_trace/bin"
+        # The import library and symbols are build products, not the addon's.
+        ARCHIVE_OUTPUT_DIRECTORY_${config} "${CMAKE_BINARY_DIR}/lib"
+        PDB_OUTPUT_DIRECTORY_${config} "${CMAKE_BINARY_DIR}/lib"
+    )
+endforeach()
 
 message(STATUS
-    "perfetto_trace -> addons/perfetto_trace/bin/lib${PERFETTO_TRACE_OUTPUT_NAME}.so")
+    "perfetto_trace -> addons/perfetto_trace/bin/lib${PERFETTO_TRACE_OUTPUT_NAME}${CMAKE_SHARED_LIBRARY_SUFFIX}")

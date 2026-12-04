@@ -11,6 +11,8 @@ build-*/
 
 # Native artifacts produced by scripts/build.sh.
 addons/perfetto_trace/bin/*.so
+addons/perfetto_trace/bin/*.dll
+addons/perfetto_trace/bin/*.dylib
 
 # Recorded traces.
 *.perfetto-trace

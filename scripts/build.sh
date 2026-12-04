@@ -3,18 +3,20 @@
 #
 # SPDX-License-Identifier: MIT
 #
-# Builds the GDExtension into addons/perfetto_trace/bin, for this Linux
-# machine or (with --android) for an Android ABI through the NDK.
+# Builds the GDExtension into addons/perfetto_trace/bin, for this machine
+# (Linux, macOS as a universal library, or Windows from Git Bash) or, with
+# --android, for an Android ABI through the NDK.
 #
-# Requirements: cmake >= 3.22, ninja or make, a C++17 compiler. For Android,
-# an NDK: ANDROID_NDK_HOME, or the newest under $ANDROID_HOME/ndk.
+# Requirements: cmake >= 3.22, a C++17 compiler (Visual Studio on Windows;
+# WINDOWS_ARCH=ARM64 builds for Windows on Arm), ninja or make elsewhere. For
+# Android, an NDK: ANDROID_NDK_HOME, or the newest under $ANDROID_HOME/ndk.
 
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
 TARGET="template_release"
-JOBS="$(nproc 2>/dev/null || echo 4)"
+JOBS="$(nproc 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || echo 4)"
 ANDROID_ABI=""
 GODOT_CPP_PATH=""
 SDK_PATH=""
@@ -36,7 +38,7 @@ Options:
       --clean           Remove the build directory first.
   -h, --help            Show this help.
 
-Writes addons/perfetto_trace/bin/libperfetto_trace.<platform>.<target>.<arch>.so
+Writes addons/perfetto_trace/bin/libperfetto_trace.<platform>.<target>.<arch>.<so|dll|dylib>
 EOF
 }
 
@@ -71,8 +73,24 @@ CONFIGURE_ARGS=(
 	-DGODOTCPP_TARGET="$TARGET"
 	-DPERFETTO_TRACE_WERROR="$([[ "$WERROR" -eq 1 ]] && echo ON || echo OFF)"
 )
-if command -v ninja >/dev/null 2>&1; then
-	CONFIGURE_ARGS+=(-G Ninja)
+HOST="$(uname -s)"
+case "$HOST" in
+	MINGW*|MSYS*|CYGWIN*)
+		# CMake's default there is Visual Studio, which finds MSVC itself;
+		# Ninja would take whichever compiler is first on PATH.
+		if [[ -n "${WINDOWS_ARCH:-}" ]]; then
+			CONFIGURE_ARGS+=(-A "$WINDOWS_ARCH")
+		fi
+		;;
+	*)
+		if command -v ninja >/dev/null 2>&1; then
+			CONFIGURE_ARGS+=(-G Ninja)
+		fi
+		;;
+esac
+if [[ "$HOST" == "Darwin" && -z "$ANDROID_ABI" ]]; then
+	# One library for both Mac architectures.
+	CONFIGURE_ARGS+=("-DCMAKE_OSX_ARCHITECTURES=arm64;x86_64" -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0)
 fi
 if [[ -n "$GODOT_CPP_PATH" ]]; then
 	CONFIGURE_ARGS+=(-DPERFETTO_TRACE_GODOT_CPP_PATH="$GODOT_CPP_PATH")
@@ -109,7 +127,7 @@ if [[ "$CLEAN" -eq 1 ]]; then
 fi
 
 cmake "${CONFIGURE_ARGS[@]}" -B "$BUILD_DIR"
-cmake --build "$BUILD_DIR" --parallel "$JOBS"
+cmake --build "$BUILD_DIR" --parallel "$JOBS" --config "$BUILD_TYPE"
 
 echo
 echo "Built libraries in addons/perfetto_trace/bin:"

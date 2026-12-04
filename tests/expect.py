@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import csv
 import io
+import os
 import subprocess
 import sys
 import tempfile
@@ -49,10 +50,15 @@ order by c.ts;
 
 
 def query(shell: str, trace: str, sql: str) -> list[dict[str, str]]:
-    with tempfile.NamedTemporaryFile("w", suffix=".sql") as f:
-        f.write(sql)
-        f.flush()
-        out = subprocess.run([shell, "-q", f.name, trace], check=True, capture_output=True, text=True).stdout
+    # A file of its own, closed before the shell opens it: Windows refuses a
+    # second open of a NamedTemporaryFile.
+    with tempfile.TemporaryDirectory() as folder:
+        path = os.path.join(folder, "query.sql")
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(sql)
+        out = subprocess.run(
+            [shell, "-q", path, trace], check=True, capture_output=True, text=True, encoding="utf-8"
+        ).stdout
     return list(csv.DictReader(io.StringIO(out)))
 
 

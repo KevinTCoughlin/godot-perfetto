@@ -1,0 +1,21 @@
+# SPDX-FileCopyrightText: 2026 Kevin Coughlin
+#
+# SPDX-License-Identifier: MIT
+#
+# A system trace of the game's events alone, for `perfetto --txt -c`.
+# Ten seconds, or until the recorder is stopped.
+
+buffers {
+  size_kb: 32768
+  fill_policy: RING_BUFFER
+}
+data_sources {
+  config {
+    name: "track_event"
+    track_event_config {
+      disabled_categories: "*"
+      enabled_categories: "game"
+    }
+  }
+}
+duration_ms: 10000

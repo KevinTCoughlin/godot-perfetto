@@ -1,0 +1,122 @@
+# SPDX-FileCopyrightText: 2026 Kevin Coughlin
+#
+# SPDX-License-Identifier: MIT
+
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # Builds the editor library and runs both recordings (in-process, and
+  # through a private traced) against it. 4.4.1 is the compatibility floor:
+  # godot-cpp is pinned to godot-4.4.1-stable.
+  linux:
+    name: Linux build and tests (Godot ${{ matrix.godot_version }})
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        godot_version: [4.4.1, 4.7.2]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y build-essential cmake ninja-build unzip
+
+      - name: Cache godot-cpp and the Perfetto SDK
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: build-editor/_deps
+          key: deps-linux-editor-${{ hashFiles('CMakeLists.txt') }}
+
+      # CI holds this project's code to every warning; source builds do not.
+      - name: Build
+        run: ./scripts/build.sh --target editor --werror
+
+      - name: Verify the library exports only the entry point
+        run: |
+          set -euo pipefail
+          library="addons/perfetto_trace/bin/libperfetto_trace.linux.editor.x86_64.so"
+          nm -D --defined-only "$library" | grep -q ' perfetto_trace_library_init$'
+          # A Perfetto engine template has its own SDK in the process.
+          if nm -D --defined-only "$library" | grep -i ' [TW] .*perfetto' | grep -v perfetto_trace_library_init; then
+            echo "::error::Perfetto symbols are exported from $library"
+            exit 1
+          fi
+
+      - name: Install Godot
+        env:
+          GODOT_VERSION: ${{ matrix.godot_version }}
+        run: |
+          set -euo pipefail
+          ./scripts/install_godot.sh "$GODOT_VERSION" /tmp/godot-bin x86_64
+          sudo mv /tmp/godot-bin /usr/local/bin/godot
+          godot --headless --version
+
+      - name: Run the tests
+        run: ./scripts/run_tests.sh
+
+  android:
+    name: Android build (${{ matrix.abi }}, ${{ matrix.target }})
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        abi: [arm64-v8a, x86_64]
+        target: [template_debug, template_release]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y cmake ninja-build unzip
+
+      - name: Cache godot-cpp and the Perfetto SDK
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: build-${{ matrix.target }}-android-${{ matrix.abi }}/_deps
+          key: deps-android-${{ matrix.abi }}-${{ matrix.target }}-${{ hashFiles('CMakeLists.txt') }}
+
+      - name: Build
+        env:
+          ABI: ${{ matrix.abi }}
+          TARGET: ${{ matrix.target }}
+        run: |
+          set -euo pipefail
+          export ANDROID_NDK_HOME="$ANDROID_NDK_LATEST_HOME"
+          ./scripts/build.sh --target "$TARGET" --android "$ABI" --werror
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: libperfetto_trace-android-${{ matrix.abi }}-${{ matrix.target }}
+          path: addons/perfetto_trace/bin/*.so
+          if-no-files-found: error
+
+  gdscript:
+    name: GDScript lint
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+      - run: uvx --from gdtoolkit==4.5.0 gdformat --check demo tests
+      - run: uvx --from gdtoolkit==4.5.0 gdlint demo tests

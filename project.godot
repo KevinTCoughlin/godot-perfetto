@@ -1,0 +1,27 @@
+; Engine configuration file.
+; SPDX-FileCopyrightText: 2026 Kevin Coughlin
+; SPDX-License-Identifier: MIT
+
+config_version=5
+
+[application]
+
+config/name="Godot Perfetto Demo"
+config/description="Demo project and test bed for the perfetto_trace addon."
+run/main_scene="res://demo/demo.tscn"
+config/features=PackedStringArray("4.4", "GL Compatibility")
+config/icon="res://demo/icon.svg"
+
+[display]
+
+window/size/viewport_width=540
+window/size/viewport_height=960
+window/stretch/mode="canvas_items"
+window/stretch/aspect="expand"
+window/handheld/orientation=1
+
+[rendering]
+
+renderer/rendering_method="gl_compatibility"
+renderer/rendering_method.mobile="gl_compatibility"
+textures/vram_compression/import_etc2_astc=true

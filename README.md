@@ -1,0 +1,172 @@
+# godot-perfetto
+
+Put your game's own events into a [Perfetto](https://perfetto.dev) trace:
+slices, instants and counters, from GDScript, on a stock Godot 4 export
+template.
+
+```gdscript
+PerfettoTrace.begin("spawn_wave", {"enemies": 40})
+spawn_wave()
+PerfettoTrace.end()
+
+PerfettoTrace.counter("enemies", enemies.size())
+PerfettoTrace.instant("checkpoint", {"gate": 3})
+```
+
+Record on an Android phone and the game's slices sit on the game's thread
+beside the scheduler, CPU frequency and the frame timeline, so "why was this
+frame slow" can be read off one screen at [ui.perfetto.dev](https://ui.perfetto.dev).
+
+**Status: an MVP.** It works on Android (arm64, x86_64) and Linux and is
+tested as described under [Testing](#testing). There are no release binaries
+yet: you build the library yourself. Windows, macOS, iOS and the web have no
+build.
+
+## How this differs from Godot's own Perfetto support
+
+Godot can be [built with Perfetto](https://docs.godotengine.org/en/stable/engine_details/development/profiling/perfetto.html),
+and from 4.7 Perfetto export templates are published with each stable
+release. Those trace the *engine's* internals and need that special template.
+
+This addon traces *your game's* events and needs no special template. The two
+combine: on a Perfetto template, one system trace holds the engine's
+`godot_*` categories and the game's `game` category.
+
+## Install
+
+1. Build the library (below) or copy a built `addons/perfetto_trace/` folder
+   into your project.
+2. That is all: the extension registers an engine singleton, `PerfettoTrace`.
+   There is no plugin to enable and no autoload.
+
+On a platform with no library, `PerfettoTrace` does not exist. Code that must
+run everywhere should check `Engine.has_singleton("PerfettoTrace")` first, as
+`demo/demo.gd` does.
+
+## API
+
+Everything is on the `PerfettoTrace` singleton, in one category, `game`.
+Every method may be called from any thread.
+
+| Method | What it does |
+| --- | --- |
+| `begin(name, args = {})` | Opens a slice on the calling thread. `args` show as the slice's arguments: bool, int and float keep their type, anything else is its text. |
+| `end()` | Closes the calling thread's innermost open slice. |
+| `instant(name, args = {})` | A point in time on the calling thread. |
+| `counter(name, value)` | A sample of the process-wide counter track `name`. |
+| `is_enabled()` | Whether any session is recording `game` now. Check it before building an expensive name or `args`. |
+| `start_recording(path, buffer_kb = 16384)` | Starts an in-process recording into a ring buffer; `user://` paths work. |
+| `stop_recording()` | Stops it and writes the trace file. |
+| `is_recording()` | Whether an in-process recording is running. |
+| `has_system_backend()` | Whether this build also offers events to the system tracing service (Android, Linux). |
+| `get_sdk_version()` | The Perfetto SDK the library was built with. |
+
+`begin()` and `end()` pair up per thread.
+
+## Recording a trace
+
+**From outside, with the system tracing service (Android, Linux).** Nothing
+to call in the game:
+
+```bash
+scripts/record_android.sh -p com.example.mygame -t 10 -o mygame.perfetto-trace
+```
+
+It runs `perfetto` on the attached device with `configs/android.pbtxt` (the
+game's events, scheduler, CPU frequency, frame timeline), starts the package,
+and pulls the trace. Perfetto's own
+[`record_android_trace`](https://perfetto.dev/docs/quickstart/android-tracing)
+works too: enable the `track_event` data source with the `game` category.
+
+**From inside, on any supported platform.** For a tester's device with no
+cable, or a desktop:
+
+```gdscript
+PerfettoTrace.start_recording("user://session.perfetto-trace")
+# ... later
+PerfettoTrace.stop_recording()
+```
+
+The buffer is a ring: a long session keeps its most recent events. This trace
+holds the game's events only.
+
+Open either file at [ui.perfetto.dev](https://ui.perfetto.dev), or query it
+with [`trace_processor`](https://perfetto.dev/docs/analysis/trace-processor):
+
+```sql
+select name, count(*) as n, avg(dur) / 1000 as avg_us, max(dur) / 1000 as max_us
+from slice where category = 'game' group by name order by max_us desc;
+```
+
+## What an event costs
+
+Measured with `tests/bench.gd` on a desktop (Ryzen AI 7 PRO 350, Godot 4.7.2,
+GDScript calling the singleton), per `begin()` + `end()` pair:
+
+| | Cost |
+| --- | --- |
+| No session recording | about 0.4 µs |
+| Recording | about 0.6 µs |
+| Recording, with two arguments | about 1.3 µs |
+
+Most of the no-session cost is the two GDScript calls. A phone is slower;
+it has not been measured there. Tens or hundreds of slices a frame are fine;
+one per entity in a loop of thousands is not.
+
+## Build
+
+Requirements: CMake 3.22+, Ninja or Make, a C++17 compiler; for Android, an
+NDK (`ANDROID_NDK_HOME`, or the newest under `$ANDROID_HOME/ndk`). CMake
+downloads godot-cpp and the Perfetto SDK, both pinned.
+
+```bash
+scripts/build.sh -t editor                      # Linux, for the editor
+scripts/build.sh -t template_release            # Linux exports
+scripts/build.sh -t template_debug --android    # Android arm64, debug exports
+scripts/build.sh -t template_release --android  # Android arm64, release exports
+scripts/build.sh -t template_release --android x86_64
+```
+
+Libraries land in `addons/perfetto_trace/bin/`, about 2 MB each.
+
+## Demo
+
+`demo/demo.tscn` bounces a few hundred squares and traces each part of its
+frame. Tap to add a wave; RECORD writes five seconds to `user://`. To run it
+on a phone, export the `Android` preset in `export_presets.cfg` after
+building the Android library.
+
+## Testing
+
+`scripts/run_tests.sh` (Linux, needs the `editor` library and Godot on
+`PATH`) records a known set of events twice and checks each trace with
+Perfetto's `trace_processor_shell`: slice names and nesting, a worker
+thread's slice on its own thread, argument types, counter samples.
+
+1. In-process, to a file.
+2. Through a private `traced`, recorded by the `perfetto` command line: the
+   path a system trace takes.
+
+By hand, on a Pixel 10 (Android 17, stock Godot 4.7.2 template): a system
+trace recorded with `scripts/record_android.sh` held the demo's slices and
+counters on the game thread beside scheduler and frame-timeline data, and the
+demo's RECORD button wrote a readable trace.
+
+Not tested: Godot versions other than 4.7.2 outside CI, the Android x86_64
+build on a device or emulator, a Perfetto engine template in the same
+process, Linux arm64.
+
+## Limits
+
+- One category, `game`. Custom categories are not exposed yet.
+- No release binaries, no Asset Library entry.
+- Android and Linux only.
+- The system backend needs a tracing service to talk to. Android runs one by
+  default from version 11; a Linux desktop usually does not (the tests start
+  their own).
+
+## License
+
+MIT for this repository. The built library contains the Perfetto SDK
+(Apache-2.0); see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). Not
+affiliated with or endorsed by Google or the Godot Foundation.

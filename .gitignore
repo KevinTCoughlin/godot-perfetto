@@ -1,0 +1,22 @@
+# Godot's import cache and editor state — generated, never committed.
+.godot/
+.import/
+
+# CMake build trees and exported demo builds.
+build/
+build-*/
+
+# Downloaded Perfetto SDK and tools (scripts/fetch_tools.sh, local --sdk).
+.cache/
+
+# Native artifacts produced by scripts/build.sh.
+addons/perfetto_trace/bin/*.so
+
+# Recorded traces.
+*.perfetto-trace
+
+# Editor and OS noise.
+*.swp
+.DS_Store
+.idea/
+.vscode/

@@ -1,0 +1,24 @@
+; SPDX-FileCopyrightText: 2026 Kevin Coughlin
+; SPDX-License-Identifier: MIT
+
+[configuration]
+
+entry_symbol = "perfetto_trace_library_init"
+compatibility_minimum = "4.4"
+reloadable = false
+
+[libraries]
+
+; The editor entries come first: the editor binary carries both the `editor`
+; and `debug` feature tags, and the first matching key wins.
+linux.editor.x86_64 = "res://addons/perfetto_trace/bin/libperfetto_trace.linux.editor.x86_64.so"
+linux.editor.arm64 = "res://addons/perfetto_trace/bin/libperfetto_trace.linux.editor.arm64.so"
+linux.debug.x86_64 = "res://addons/perfetto_trace/bin/libperfetto_trace.linux.template_debug.x86_64.so"
+linux.debug.arm64 = "res://addons/perfetto_trace/bin/libperfetto_trace.linux.template_debug.arm64.so"
+linux.release.x86_64 = "res://addons/perfetto_trace/bin/libperfetto_trace.linux.template_release.x86_64.so"
+linux.release.arm64 = "res://addons/perfetto_trace/bin/libperfetto_trace.linux.template_release.arm64.so"
+
+android.debug.arm64 = "res://addons/perfetto_trace/bin/libperfetto_trace.android.template_debug.arm64.so"
+android.release.arm64 = "res://addons/perfetto_trace/bin/libperfetto_trace.android.template_release.arm64.so"
+android.debug.x86_64 = "res://addons/perfetto_trace/bin/libperfetto_trace.android.template_debug.x86_64.so"
+android.release.x86_64 = "res://addons/perfetto_trace/bin/libperfetto_trace.android.template_release.x86_64.so"

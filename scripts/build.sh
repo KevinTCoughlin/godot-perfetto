@@ -1,0 +1,116 @@
+#!/usr/bin/env bash
+# SPDX-FileCopyrightText: 2026 Kevin Coughlin
+#
+# SPDX-License-Identifier: MIT
+#
+# Builds the GDExtension into addons/perfetto_trace/bin, for this Linux
+# machine or (with --android) for an Android ABI through the NDK.
+#
+# Requirements: cmake >= 3.22, ninja or make, a C++17 compiler. For Android,
+# an NDK: ANDROID_NDK_HOME, or the newest under $ANDROID_HOME/ndk.
+
+set -euo pipefail
+
+REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+
+TARGET="template_release"
+JOBS="$(nproc 2>/dev/null || echo 4)"
+ANDROID_ABI=""
+GODOT_CPP_PATH=""
+SDK_PATH=""
+WERROR=0
+CLEAN=0
+
+usage() {
+	cat <<'EOF'
+Usage: scripts/build.sh [options]
+
+Options:
+  -t, --target TARGET   template_release (default), template_debug or editor.
+      --android [ABI]   Cross-build for Android: arm64-v8a (default) or x86_64.
+  -j, --jobs N          Parallel compile jobs (default: nproc).
+      --godot-cpp PATH  Use a local godot-cpp checkout.
+      --sdk PATH        Use perfetto.h and perfetto.cc from PATH instead of
+                        downloading the pinned release.
+      --werror          Treat this project's warnings as errors (CI does).
+      --clean           Remove the build directory first.
+  -h, --help            Show this help.
+
+Writes addons/perfetto_trace/bin/libperfetto_trace.<platform>.<target>.<arch>.so
+EOF
+}
+
+while [[ $# -gt 0 ]]; do
+	case "$1" in
+		-t|--target) TARGET="$2"; shift 2 ;;
+		--android)
+			if [[ $# -gt 1 && "$2" != -* ]]; then ANDROID_ABI="$2"; shift 2; else ANDROID_ABI="arm64-v8a"; shift; fi ;;
+		-j|--jobs) JOBS="$2"; shift 2 ;;
+		--godot-cpp) GODOT_CPP_PATH="$2"; shift 2 ;;
+		--sdk) SDK_PATH="$2"; shift 2 ;;
+		--werror) WERROR=1; shift ;;
+		--clean) CLEAN=1; shift ;;
+		-h|--help) usage; exit 0 ;;
+		*) echo "Unknown option: $1" >&2; usage >&2; exit 2 ;;
+	esac
+done
+
+case "$TARGET" in
+	template_release|template_debug|editor) ;;
+	*) echo "Invalid target '$TARGET'." >&2; exit 2 ;;
+esac
+# Optimised for every target: a tracer that is slow in debug exports would
+# distort the frames it is there to measure. Set CMAKE_BUILD_TYPE yourself
+# (cmake -DCMAKE_BUILD_TYPE=Debug) to step through it.
+BUILD_TYPE="Release"
+
+BUILD_DIR="$REPO_ROOT/build-$TARGET"
+CONFIGURE_ARGS=(
+	-S "$REPO_ROOT"
+	-DCMAKE_BUILD_TYPE="$BUILD_TYPE"
+	-DGODOTCPP_TARGET="$TARGET"
+	-DPERFETTO_TRACE_WERROR="$([[ "$WERROR" -eq 1 ]] && echo ON || echo OFF)"
+)
+if command -v ninja >/dev/null 2>&1; then
+	CONFIGURE_ARGS+=(-G Ninja)
+fi
+if [[ -n "$GODOT_CPP_PATH" ]]; then
+	CONFIGURE_ARGS+=(-DPERFETTO_TRACE_GODOT_CPP_PATH="$GODOT_CPP_PATH")
+fi
+if [[ -n "$SDK_PATH" ]]; then
+	CONFIGURE_ARGS+=(-DPERFETTO_TRACE_SDK_PATH="$SDK_PATH")
+fi
+
+if [[ -n "$ANDROID_ABI" ]]; then
+	case "$ANDROID_ABI" in
+		arm64-v8a|x86_64) ;;
+		*) echo "Unsupported Android ABI '$ANDROID_ABI'." >&2; exit 2 ;;
+	esac
+	NDK="${ANDROID_NDK_HOME:-}"
+	if [[ -z "$NDK" ]]; then
+		SDK_ROOT="${ANDROID_HOME:-$HOME/Android/Sdk}"
+		NDK="$(find "$SDK_ROOT/ndk" -mindepth 1 -maxdepth 1 -type d 2>/dev/null | sort -V | tail -1)"
+	fi
+	if [[ -z "$NDK" || ! -f "$NDK/build/cmake/android.toolchain.cmake" ]]; then
+		echo "No Android NDK found. Set ANDROID_NDK_HOME." >&2
+		exit 2
+	fi
+	BUILD_DIR="$BUILD_DIR-android-$ANDROID_ABI"
+	CONFIGURE_ARGS+=(
+		-DCMAKE_TOOLCHAIN_FILE="$NDK/build/cmake/android.toolchain.cmake"
+		-DANDROID_ABI="$ANDROID_ABI"
+		# Godot 4's own floor.
+		-DANDROID_PLATFORM=android-24
+	)
+fi
+
+if [[ "$CLEAN" -eq 1 ]]; then
+	rm -rf "$BUILD_DIR"
+fi
+
+cmake "${CONFIGURE_ARGS[@]}" -B "$BUILD_DIR"
+cmake --build "$BUILD_DIR" --parallel "$JOBS"
+
+echo
+echo "Built libraries in addons/perfetto_trace/bin:"
+ls -1 "$REPO_ROOT/addons/perfetto_trace/bin"

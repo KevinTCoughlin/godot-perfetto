@@ -26,9 +26,13 @@ build.
 
 Godot can be [built with Perfetto](https://docs.godotengine.org/en/stable/engine_details/development/profiling/perfetto.html),
 and from 4.7 Perfetto export templates are published with each stable
-release. Those trace the *engine's* internals and need that special template.
+release. Those record the engine's own events (`godot`) and, in a slower
+`godot_scripting` category, script execution. They need that special template,
+are documented for Android, and have no API for a script to add its own named
+slices, arguments or counters.
 
-This addon traces *your game's* events and needs no special template. The two
+This addon traces the events *your game* chooses to mark and needs no special
+template. The two
 combine: on a Perfetto template, one system trace holds the engine's
 `godot_*` categories and the game's `game` category.
 

@@ -124,6 +124,12 @@ target_compile_options(perfetto_trace PRIVATE
     -Wnull-dereference
 )
 
+# GCC 13 reports the SDK's own inlined std::vector code (TrackEvent::Register)
+# as out of bounds from this project's translation unit, system header or not.
+if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+    target_compile_options(perfetto_trace PRIVATE -Wno-array-bounds -Wno-stringop-overflow)
+endif()
+
 # Off by default so a newer compiler's new warning never breaks a user's
 # source build. CI turns it on.
 option(PERFETTO_TRACE_WERROR "Treat compiler warnings as errors" OFF)

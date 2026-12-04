@@ -96,8 +96,8 @@ func think() -> void:
 
 `PerfettoTrace.start_recording(path, 16384, ["game"])` then leaves `ai` out,
 and a system trace takes it with `enabled_categories: "ai"` beside `"game"` in
-its config (`configs/*.pbtxt` enable `game` only). In `tests/bench.gd` a named
-category's events cost the same as `game`'s, within the noise.
+its config (`configs/*.pbtxt` enable `game` only). A named category's events
+cost about what `game`'s do (see the table below).
 
 ### Godot's monitors as counters
 
@@ -150,21 +150,24 @@ from slice where category = 'game' group by name order by max_us desc;
 
 ## What an event costs
 
-Measured with `tests/bench.gd` on a desktop (Ryzen AI 7 PRO 350, Godot 4.7.2,
-GDScript calling the singleton), per `begin()` + `end()` pair:
+Measured from GDScript calling the singleton on Godot 4.7.2, in nanoseconds
+per `begin()` + `end()` pair unless the row says otherwise. Desktop is a Ryzen
+AI 7 PRO 350 (`tests/bench.gd`, the range of three runs); phone is a Pixel 10
+(the demo's BENCH button, two runs that agreed within 3%).
 
-| | Cost |
-| --- | --- |
-| No session recording | about 0.2 to 0.4 µs |
-| Recording | about 0.4 to 0.6 µs |
-| Recording, with two arguments | about 0.9 to 1.6 µs |
-| Recording, as one `scope()` | about 0.8 to 1.1 µs |
-| Recording, `begin_on()` + `end_on()` | about 0.6 to 0.9 µs |
+| | Desktop | Pixel 10 |
+| --- | --- | --- |
+| No session recording | 200 to 400 | 320 |
+| No session, as one `scope()` | 150 to 350 | 190 |
+| Recording | 400 to 850 | 710 |
+| Recording, with two arguments | 900 to 1650 | 2050 |
+| Recording, as one `scope()` | 750 to 1100 | 1360 |
+| Recording, `begin_on()` + `end_on()` | 600 to 900 | 1280 |
+| Recording, in a named category | 450 to 700 | 780 |
 
-The ranges are three runs. Most of the no-session cost is the two GDScript
-calls; a `scope()` with no session is one call, about 0.2 µs. A phone is slower;
-it has not been measured there. Tens or hundreds of slices a frame are fine;
-one per entity in a loop of thousands is not.
+Most of the no-session cost is the GDScript calls themselves. Tens or
+hundreds of slices a frame are fine; one per entity in a loop of thousands is
+not.
 
 ## Build
 
@@ -192,7 +195,7 @@ zip to a draft release.
 
 `demo/demo.tscn` bounces a few hundred squares and traces each part of its
 frame, with a `waves` track of its own and Godot's monitors as counters. Tap
-to add a wave; RECORD writes five seconds to `user://`. To run it
+to add a wave; BENCH measures what an event costs on that device; RECORD writes five seconds to `user://`. To run it
 on a phone, export the `Android` preset in `export_presets.cfg` after
 building the Android library.
 

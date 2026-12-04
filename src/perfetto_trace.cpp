@@ -191,6 +191,10 @@ void PerfettoScope::_bind_methods() {
 }
 
 // --- PerfettoCategory
+//
+// Each method hands the SDK's macros a copy of the category. They evaluate
+// their argument in a constant expression to tell a literal from a
+// DynamicCategory, and clang accepts neither a reference nor a member there.
 
 PerfettoCategory::PerfettoCategory() = default;
 PerfettoCategory::~PerfettoCategory() = default;
@@ -203,7 +207,7 @@ bool PerfettoCategory::is_enabled() const {
 	if (!category) {
 		return false;
 	}
-	const perfetto::DynamicCategory &named = *category;
+	const perfetto::DynamicCategory named = *category;
 	return TRACE_EVENT_CATEGORY_ENABLED(named);
 }
 
@@ -211,13 +215,13 @@ void PerfettoCategory::begin(const String &p_name, const Dictionary &p_args) {
 	if (!is_enabled()) {
 		return;
 	}
-	const perfetto::DynamicCategory &named = *category;
+	const perfetto::DynamicCategory named = *category;
 	GP_BEGIN(named, p_name, p_args);
 }
 
 void PerfettoCategory::end() {
 	if (category) {
-		const perfetto::DynamicCategory &named = *category;
+		const perfetto::DynamicCategory named = *category;
 		TRACE_EVENT_END(named);
 	}
 }
@@ -226,7 +230,7 @@ Ref<PerfettoScope> PerfettoCategory::scope(const String &p_name, const Dictionar
 	if (!is_enabled()) {
 		return Ref<PerfettoScope>();
 	}
-	const perfetto::DynamicCategory &named = *category;
+	const perfetto::DynamicCategory named = *category;
 	GP_BEGIN(named, p_name, p_args);
 	PerfettoScope *opened = memnew(PerfettoScope);
 	opened->open = true;
@@ -238,7 +242,7 @@ void PerfettoCategory::instant(const String &p_name, const Dictionary &p_args) {
 	if (!is_enabled()) {
 		return;
 	}
-	const perfetto::DynamicCategory &named = *category;
+	const perfetto::DynamicCategory named = *category;
 	GP_INSTANT(named, p_name, p_args);
 }
 
@@ -246,7 +250,7 @@ void PerfettoCategory::counter(const String &p_name, double p_value) {
 	if (!is_enabled()) {
 		return;
 	}
-	const perfetto::DynamicCategory &named = *category;
+	const perfetto::DynamicCategory named = *category;
 	GP_COUNTER(named, p_name, p_value);
 }
 
@@ -254,7 +258,7 @@ void PerfettoCategory::begin_on(const String &p_track, const String &p_name, con
 	if (!is_enabled()) {
 		return;
 	}
-	const perfetto::DynamicCategory &named = *category;
+	const perfetto::DynamicCategory named = *category;
 	GP_BEGIN_ON(named, p_track, p_id, p_name, p_args);
 }
 
@@ -262,7 +266,7 @@ void PerfettoCategory::end_on(const String &p_track, int64_t p_id) {
 	if (!is_enabled()) {
 		return;
 	}
-	const perfetto::DynamicCategory &named = *category;
+	const perfetto::DynamicCategory named = *category;
 	GP_END_ON(named, p_track, p_id);
 }
 
@@ -270,7 +274,7 @@ void PerfettoCategory::instant_on(const String &p_track, const String &p_name, c
 	if (!is_enabled()) {
 		return;
 	}
-	const perfetto::DynamicCategory &named = *category;
+	const perfetto::DynamicCategory named = *category;
 	GP_INSTANT_ON(named, p_track, p_id, p_name, p_args);
 }
 

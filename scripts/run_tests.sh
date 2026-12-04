@@ -65,6 +65,15 @@ python3 "$REPO_ROOT/tests/expect.py" "$TOOLS/trace_processor_shell" "$USER_DIR/s
 python3 "$REPO_ROOT/tests/expect.py" "$TOOLS/trace_processor_shell" "$USER_DIR/quit.perfetto-trace" \
 	--only recorded_at_quit:game
 
+echo "== scripts/summarize.py reads that trace"
+SUMMARY="$(TRACE_PROCESSOR="$TOOLS/trace_processor_shell" python3 "$REPO_ROOT/scripts/summarize.py" \
+	"$USER_DIR/test.perfetto-trace" --frame frame --budget-ms 0.05)"
+printf '%s\n' "$SUMMARY"
+grep -Eq '^  game +physics +3 ' <<<"$SUMMARY"
+grep -Eq '^  enemies +3 +10 +11 +12$' <<<"$SUMMARY"
+grep -Fq 'Frames (frame): 3, 3 over 0.05 ms' <<<"$SUMMARY"
+[[ "$(grep -c ' ms at .*: physics ' <<<"$SUMMARY")" -eq 3 ]]
+
 echo "== system recording through a private traced"
 export PERFETTO_PRODUCER_SOCK_NAME="$WORK/producer.sock"
 export PERFETTO_CONSUMER_SOCK_NAME="$WORK/consumer.sock"

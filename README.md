@@ -148,6 +148,32 @@ select name, count(*) as n, avg(dur) / 1000 as avg_us, max(dur) / 1000 as max_us
 from slice where category = 'game' group by name order by max_us desc;
 ```
 
+### From the terminal
+
+`scripts/summarize.py` prints the same kind of answer without a viewer: every
+slice with its count, total, median, 95th percentile and longest, every
+counter's range, and, given the slice that wraps a frame, the frames over
+budget and what the worst ones spent their time on.
+
+```console
+$ scripts/summarize.py demo.perfetto-trace --frame demo_frame --categories game --worst 3
+Slices (ms)
+  category  name        count     total    median       p95   longest
+  game      demo_frame    378  1395.953     3.748     6.301    10.284
+  game      sort          378  1090.647     2.927     5.126     8.547
+  game      move          378   264.076     0.715     1.144     1.583
+  game      draw          378   215.074     0.606     0.927     1.110
+  ...
+Frames (demo_frame): 378, 0 over 16.67 ms; median 3.748, p99 6.542, longest 10.284 ms
+  10.284 ms at 6.539 s: sort 8.547, move 1.583
+  6.863 ms at 7.186 s: sort 5.160, move 1.394
+  6.618 ms at 7.735 s: sort 5.434, move 1.055
+```
+
+That is the demo on a Pixel 10 (rows trimmed). It needs Python 3.9+ and
+`trace_processor_shell`, which `scripts/fetch_tools.sh` downloads for Linux
+x86_64; elsewhere pass `--trace-processor`.
+
 ## What an event costs
 
 Measured from GDScript calling the singleton on Godot 4.7.2, in nanoseconds
@@ -207,7 +233,8 @@ Perfetto's `trace_processor_shell`: slice names and nesting, a worker
 thread's slice on its own thread, argument types, counter samples, scopes
 ended by a return, named-track slices closed from another thread, a monitor
 sample, a named category. It also checks a recording limited to one category
-and one left running when the game quits.
+and one left running when the game quits, and that `scripts/summarize.py`
+reads the trace.
 
 1. In-process, to a file.
 2. Through a private `traced`, recorded by the `perfetto` command line: the

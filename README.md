@@ -54,7 +54,7 @@ run everywhere should check `Engine.has_singleton("PerfettoTrace")` first, as
 
 ## API
 
-Everything is on the `PerfettoTrace` singleton, in one category, `game`.
+Everything is on the `PerfettoTrace` singleton, in the category `game`.
 Every method may be called from any thread. The editor's help (F1,
 "PerfettoTrace") has the same reference.
 
@@ -69,8 +69,9 @@ Every method may be called from any thread. The editor's help (F1,
 | `end_on(track, id = 0)` | Closes that track's innermost open slice, from any thread. |
 | `instant_on(track, name, args = {}, id = 0)` | A point in time on that track. |
 | `is_enabled()` | Whether any session is recording `game` now. Check it before building an expensive name or `args`. |
-| `start_recording(path, buffer_kb = 16384)` | Starts an in-process recording into a ring buffer; `user://` paths work. |
-| `stop_recording()` | Stops it and writes the trace file. |
+| `category(name)` | A `PerfettoCategory`: the same event methods, in a category of your own naming. |
+| `start_recording(path, buffer_kb = 16384, categories = [])` | Starts an in-process recording into a ring buffer; `user://` paths work. Every category, or only those named. |
+| `stop_recording()` | Stops it and writes the trace file. A recording still running when the game quits is written then. |
 | `is_recording()` | Whether an in-process recording is running. |
 | `has_system_backend()` | Whether this build also offers events to the system tracing service (Android, Linux). |
 | `get_sdk_version()` | The Perfetto SDK the library was built with. |
@@ -78,6 +79,25 @@ Every method may be called from any thread. The editor's help (F1,
 `begin()` and `end()` pair up per thread. Slices on one named track must
 nest; give ones that overlap (two downloads at once) different `id`s, and each
 gets a track of its own under the same name.
+
+### Categories
+
+A session records or leaves out a category by name, so verbose
+instrumentation can stay in the game and out of most traces:
+
+```gdscript
+var ai := PerfettoTrace.category("ai")  # keep it; do not make one per event
+
+func think() -> void:
+	ai.begin("plan")
+	plan()
+	ai.end()
+```
+
+`PerfettoTrace.start_recording(path, 16384, ["game"])` then leaves `ai` out,
+and a system trace takes it with `enabled_categories: "ai"` beside `"game"` in
+its config (`configs/*.pbtxt` enable `game` only). A named category's events
+cost about what `game`'s do (see the table below).
 
 ### Godot's monitors as counters
 
@@ -130,21 +150,24 @@ from slice where category = 'game' group by name order by max_us desc;
 
 ## What an event costs
 
-Measured with `tests/bench.gd` on a desktop (Ryzen AI 7 PRO 350, Godot 4.7.2,
-GDScript calling the singleton), per `begin()` + `end()` pair:
+Measured from GDScript calling the singleton on Godot 4.7.2, in nanoseconds
+per `begin()` + `end()` pair unless the row says otherwise. Desktop is a Ryzen
+AI 7 PRO 350 (`tests/bench.gd`, the range of three runs); phone is a Pixel 10
+(the demo's BENCH button, two runs that agreed within 3%).
 
-| | Cost |
-| --- | --- |
-| No session recording | about 0.2 to 0.4 µs |
-| Recording | about 0.4 to 0.6 µs |
-| Recording, with two arguments | about 0.9 to 1.6 µs |
-| Recording, as one `scope()` | about 0.8 to 1.1 µs |
-| Recording, `begin_on()` + `end_on()` | about 0.6 to 0.9 µs |
+| | Desktop | Pixel 10 |
+| --- | --- | --- |
+| No session recording | 200 to 400 | 320 |
+| No session, as one `scope()` | 150 to 350 | 190 |
+| Recording | 400 to 850 | 710 |
+| Recording, with two arguments | 900 to 1650 | 2050 |
+| Recording, as one `scope()` | 750 to 1100 | 1360 |
+| Recording, `begin_on()` + `end_on()` | 600 to 900 | 1280 |
+| Recording, in a named category | 450 to 700 | 780 |
 
-The ranges are three runs. Most of the no-session cost is the two GDScript
-calls; a `scope()` with no session is one call, about 0.2 µs. A phone is slower;
-it has not been measured there. Tens or hundreds of slices a frame are fine;
-one per entity in a loop of thousands is not.
+Most of the no-session cost is the GDScript calls themselves. Tens or
+hundreds of slices a frame are fine; one per entity in a loop of thousands is
+not.
 
 ## Build
 
@@ -162,11 +185,17 @@ scripts/build.sh -t template_release --android x86_64
 
 Libraries land in `addons/perfetto_trace/bin/`, about 2 MB each.
 
+`scripts/package.sh VERSION` packs the addon folder, the libraries built so
+far and the licenses of what they contain into `dist/godot-perfetto-VERSION.zip`.
+The `Package` workflow does the same for every library the addon names (Linux
+x86_64 and arm64, Android arm64 and x86_64) and, on a `v*` tag, attaches the
+zip to a draft release.
+
 ## Demo
 
 `demo/demo.tscn` bounces a few hundred squares and traces each part of its
 frame, with a `waves` track of its own and Godot's monitors as counters. Tap
-to add a wave; RECORD writes five seconds to `user://`. To run it
+to add a wave; BENCH measures what an event costs on that device; RECORD writes five seconds to `user://`. To run it
 on a phone, export the `Android` preset in `export_presets.cfg` after
 building the Android library.
 
@@ -177,7 +206,8 @@ building the Android library.
 Perfetto's `trace_processor_shell`: slice names and nesting, a worker
 thread's slice on its own thread, argument types, counter samples, scopes
 ended by a return, named-track slices closed from another thread, a monitor
-sample.
+sample, a named category. It also checks a recording limited to one category
+and one left running when the game quits.
 
 1. In-process, to a file.
 2. Through a private `traced`, recorded by the `perfetto` command line: the
@@ -196,7 +226,6 @@ process, Linux arm64.
 
 ## Limits
 
-- One category, `game`. Custom categories are not exposed yet.
 - No release binaries, no Asset Library entry.
 - Android and Linux only.
 - The system backend needs a tracing service to talk to. Android runs one by

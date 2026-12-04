@@ -8,16 +8,21 @@
 #include <godot_cpp/classes/object.hpp>
 #include <godot_cpp/classes/ref_counted.hpp>
 #include <godot_cpp/variant/dictionary.hpp>
+#include <godot_cpp/variant/packed_string_array.hpp>
 #include <godot_cpp/variant/string.hpp>
 
 #include <memory>
 #include <mutex>
 
 namespace perfetto {
+class DynamicCategory;
 class TracingSession;
-}
+} // namespace perfetto
 
 namespace godot_perfetto {
+
+class PerfettoCategory;
+class PerfettoTrace;
 
 /// A slice that closes itself: `PerfettoTrace.scope()` opens it and it ends
 /// when the last reference to this object goes, which for a local variable is
@@ -41,7 +46,40 @@ protected:
 
 private:
 	friend class PerfettoTrace;
+	friend class PerfettoCategory;
 	bool open = false;
+	/// Null for the `game` category.
+	godot::Ref<PerfettoCategory> category;
+};
+
+/// The same events as PerfettoTrace, in a category of the game's own naming,
+/// so a session can record `ai` and leave `net` out. Made by
+/// `PerfettoTrace.category()`; keep it, as building one each call costs more
+/// than the event.
+class PerfettoCategory : public godot::RefCounted {
+	GDCLASS(PerfettoCategory, godot::RefCounted)
+
+public:
+	PerfettoCategory();
+	~PerfettoCategory() override;
+
+	godot::String get_name() const;
+	bool is_enabled() const;
+	void begin(const godot::String &p_name, const godot::Dictionary &p_args = godot::Dictionary());
+	void end();
+	godot::Ref<PerfettoScope> scope(const godot::String &p_name, const godot::Dictionary &p_args = godot::Dictionary());
+	void instant(const godot::String &p_name, const godot::Dictionary &p_args = godot::Dictionary());
+	void counter(const godot::String &p_name, double p_value);
+	void begin_on(const godot::String &p_track, const godot::String &p_name, const godot::Dictionary &p_args = godot::Dictionary(), int64_t p_id = 0);
+	void end_on(const godot::String &p_track, int64_t p_id = 0);
+	void instant_on(const godot::String &p_track, const godot::String &p_name, const godot::Dictionary &p_args = godot::Dictionary(), int64_t p_id = 0);
+
+protected:
+	static void _bind_methods();
+
+private:
+	friend class PerfettoTrace;
+	std::unique_ptr<perfetto::DynamicCategory> category;
 };
 
 /// The game's side of a Perfetto trace: slices, instants and counters in the
@@ -69,6 +107,11 @@ public:
 	/// or arguments that are expensive to make.
 	bool is_enabled() const;
 
+	/// The same events in a category named `p_name`, for a session to record
+	/// or leave out by that name. Null for an empty name or one with a comma,
+	/// an asterisk or a quote.
+	godot::Ref<PerfettoCategory> category(const godot::String &p_name);
+
 	/// Open a slice on the calling thread. `args` (String keys; bool, int,
 	/// float or anything else as its text) appear as the slice's arguments.
 	void begin(const godot::String &p_name, const godot::Dictionary &p_args = godot::Dictionary());
@@ -93,11 +136,13 @@ public:
 	/// A point in time on that track.
 	void instant_on(const godot::String &p_track, const godot::String &p_name, const godot::Dictionary &p_args = godot::Dictionary(), int64_t p_id = 0);
 
-	/// Start an in-process recording of the `game` category into a ring
-	/// buffer of `p_buffer_kb`, to be written to `p_path` (`user://` and
-	/// `res://` work) by `stop_recording()`. ERR_ALREADY_IN_USE while one is
+	/// Start an in-process recording into a ring buffer of `p_buffer_kb`, to
+	/// be written to `p_path` (`user://` and `res://` work) by
+	/// `stop_recording()`, or when the game quits. It records every category,
+	/// or only those named in `p_categories`. ERR_ALREADY_IN_USE while one is
 	/// running.
-	godot::Error start_recording(const godot::String &p_path, int64_t p_buffer_kb = 16384);
+	godot::Error start_recording(const godot::String &p_path, int64_t p_buffer_kb = 16384,
+			const godot::PackedStringArray &p_categories = godot::PackedStringArray());
 	/// Stop the recording and write the trace. ERR_DOES_NOT_EXIST when none
 	/// is running, or the file error.
 	godot::Error stop_recording();

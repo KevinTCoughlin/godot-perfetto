@@ -20,3 +20,4 @@ addons/perfetto_trace/bin/*.so
 .DS_Store
 .idea/
 .vscode/
+dist/

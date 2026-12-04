@@ -4,7 +4,7 @@
 		Writes the game's own events into a Perfetto trace.
 	</brief_description>
 	<description>
-		An engine singleton that records slices, instants and counters in the [code]game[/code] category through the Perfetto SDK.
+		An engine singleton that records slices, instants and counters in the [code]game[/code] category through the Perfetto SDK. [method category] gives the same events in categories of your own.
 		The events go to whichever tracing session asks for them: an in-process recording started with [method start_recording], or, on Android and Linux, the system tracing service, where they sit beside the scheduler and the frame timeline.
 		[codeblock]
 		PerfettoTrace.begin("spawn_wave", {"enemies": 40})
@@ -36,6 +36,13 @@
 			<description>
 				Opens a slice on the process-wide track [param track] instead of on a thread: for work that spans frames or threads, such as a level load or a request. Close it with [method end_on], from any thread.
 				Slices on one track must nest. Give slices that overlap (two downloads at once) different [param id]s; each id is a track of its own under the same name.
+			</description>
+		</method>
+		<method name="category">
+			<return type="PerfettoCategory" />
+			<param index="0" name="name" type="String" />
+			<description>
+				Returns a [PerfettoCategory] that writes the same events in the category [param name]. Returns [code]null[/code] for an empty name or one with a comma, an asterisk or a quote.
 			</description>
 		</method>
 		<method name="counter">
@@ -115,8 +122,10 @@
 			<return type="int" enum="Error" />
 			<param index="0" name="path" type="String" />
 			<param index="1" name="buffer_kb" type="int" default="16384" />
+			<param index="2" name="categories" type="PackedStringArray" default="PackedStringArray()" />
 			<description>
-				Starts an in-process recording of the game's events into a ring buffer of [param buffer_kb] KiB (64 to 1048576), to be written to [param path] by [method stop_recording]. [code]user://[/code] paths work. A recording longer than the buffer keeps its most recent events.
+				Starts an in-process recording into a ring buffer of [param buffer_kb] KiB (64 to 1048576), to be written to [param path] by [method stop_recording], or when the game quits. [code]user://[/code] paths work. A recording longer than the buffer keeps its most recent events.
+				It records every category, or only those named in [param categories] ([code]game[/code] is [PerfettoTrace]'s own).
 				Returns [constant ERR_ALREADY_IN_USE] if one is running and [constant ERR_INVALID_PARAMETER] for an empty path or a buffer size out of range.
 			</description>
 		</method>

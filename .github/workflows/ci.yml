@@ -18,16 +18,12 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # Builds the editor library and runs both recordings (in-process, and
-  # through a private traced) against it. 4.4.1 is the compatibility floor:
-  # godot-cpp is pinned to godot-4.4.1-stable.
+  # Builds the editor library once and runs both recordings (in-process, and
+  # through a private traced) against it on each Godot version. 4.4.1 is the
+  # compatibility floor: godot-cpp is pinned to godot-4.4.1-stable.
   linux:
-    name: Linux build and tests (Godot ${{ matrix.godot_version }})
+    name: Linux build and tests
     runs-on: ubuntu-24.04
-    strategy:
-      fail-fast: false
-      matrix:
-        godot_version: [4.4.1, 4.7.2]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -52,33 +48,39 @@ jobs:
         run: |
           set -euo pipefail
           library="addons/perfetto_trace/bin/libperfetto_trace.linux.editor.x86_64.so"
-          nm -D --defined-only "$library" | grep -q ' perfetto_trace_library_init$'
+          symbols="$(nm -D --defined-only "$library")"
+          grep -q ' perfetto_trace_library_init$' <<<"$symbols"
           # A Perfetto engine template has its own SDK in the process.
-          if nm -D --defined-only "$library" | grep -i ' [TW] .*perfetto' | grep -v perfetto_trace_library_init; then
+          if grep -i ' [TW] .*perfetto' <<<"$symbols" | grep -v perfetto_trace_library_init; then
             echo "::error::Perfetto symbols are exported from $library"
             exit 1
           fi
 
-      - name: Install Godot
-        env:
-          GODOT_VERSION: ${{ matrix.godot_version }}
+      - name: Run the tests on each Godot version
         run: |
           set -euo pipefail
-          ./scripts/install_godot.sh "$GODOT_VERSION" /tmp/godot-bin x86_64
-          sudo mv /tmp/godot-bin /usr/local/bin/godot
-          godot --headless --version
-
-      - name: Run the tests
-        run: ./scripts/run_tests.sh
+          # Oldest first: an editor does not read a newer one's import cache.
+          for version in 4.4.1 4.7.2; do
+            echo "::group::Godot $version"
+            ./scripts/install_godot.sh "$version" "/tmp/godot-$version" x86_64
+            rm -rf .godot
+            GODOT="/tmp/godot-$version" ./scripts/run_tests.sh
+            echo "::endgroup::"
+          done
 
   android:
     name: Android build (${{ matrix.abi }}, ${{ matrix.target }})
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
+      # One target per ABI: the two targets differ only in the godot-cpp they
+      # link, and the Package workflow builds all four.
       matrix:
-        abi: [arm64-v8a, x86_64]
-        target: [template_debug, template_release]
+        include:
+          - abi: arm64-v8a
+            target: template_release
+          - abi: x86_64
+            target: template_debug
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

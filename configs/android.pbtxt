@@ -17,6 +17,8 @@ data_sources {
     track_event_config {
       disabled_categories: "*"
       enabled_categories: "game"
+      # Add one line for each PerfettoTrace.category() to record:
+      # enabled_categories: "ai"
       enabled_categories: "godot_*"
     }
   }

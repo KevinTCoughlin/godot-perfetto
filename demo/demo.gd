@@ -7,16 +7,21 @@ extends Node2D
 ## a counter for how many are on screen, an instant for every wave added, a
 ## track of its own showing which wave is the newest, and Godot's monitors.
 ##
-## Tap or click to add a wave. RECORD keeps the next seconds in a file under
-## user://; a system trace (scripts/record_android.sh) needs no button at all.
+## Tap or click to add a wave. BENCH measures what an event costs on this
+## device. RECORD keeps the next seconds in a file under user://; a system
+## trace (scripts/record_android.sh) needs no button at all.
 
+const Bench := preload("res://demo/bench.gd")
 const WAVE := 150
+const BENCH_EVENTS := 100_000
 const RECORD_SECONDS := 5.0
 const TRACE_PATH := "user://demo.perfetto-trace"
 
 var _bodies: Array[Dictionary] = []
 var _label: Label
 var _button: Button
+var _bench_button: Button
+var _bench_label: Label
 var _recording_left := 0.0
 var _waves := 0
 ## Absent when the library did not load (an unsupported platform): the demo
@@ -40,6 +45,15 @@ func _ready() -> void:
 	_button.disabled = _trace == null
 	_button.pressed.connect(_on_record_pressed)
 	column.add_child(_button)
+	_bench_button = Button.new()
+	_bench_button.text = "BENCH"
+	_bench_button.custom_minimum_size = Vector2(220, 72)
+	_bench_button.disabled = _trace == null
+	_bench_button.pressed.connect(_on_bench_pressed)
+	column.add_child(_bench_button)
+	# Below the buttons, so its lines do not move them.
+	_bench_label = Label.new()
+	column.add_child(_bench_label)
 	add_child(PerfettoMonitors.new())
 	_add_wave()
 
@@ -116,6 +130,14 @@ func _on_record_pressed() -> void:
 	if _trace.start_recording(TRACE_PATH) == OK:
 		_recording_left = RECORD_SECONDS
 		_button.disabled = true
+
+
+## Freezes the game for a second or so while it measures.
+func _on_bench_pressed() -> void:
+	var lines := Bench.run(_trace, BENCH_EVENTS)
+	for line in lines:
+		print("bench: %s" % line)
+	_bench_label.text = "\n".join(lines)
 
 
 func _update_recording(delta: float) -> void:

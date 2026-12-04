@@ -98,6 +98,20 @@ func _run() -> void:
 	trace.end_on("download", 1)
 	trace.end_on("download", 2)
 
+	# A category of the game's own, with the same events.
+	_check(trace.category("") == null, "a category with no name is refused")
+	_check(trace.category("a,b") == null, "a category name with a comma is refused")
+	var ai: Object = trace.category("ai")
+	_check(ai != null and ai.get_name() == "ai", "a named category")
+	_check(ai.is_enabled(), "the ai category is recorded")
+	ai.begin("plan", {"agents": 3})
+	ai.instant("replan")
+	ai.end()
+	ai.counter("agents", 3)
+	_scoped(ai, true)
+	ai.begin_on("pathfinding", "request")
+	ai.end_on("pathfinding")
+
 	# One sample of each of Godot's monitors, as counters.
 	var monitors: Node = preload("res://addons/perfetto_trace/perfetto_monitors.gd").new()
 	monitors.monitors = {Performance.OBJECT_COUNT: "godot.objects"}
@@ -112,14 +126,26 @@ func _run() -> void:
 	var size := FileAccess.get_file_as_bytes(TRACE_PATH).size()
 	_check(size > 100, "the trace file has %d bytes" % size)
 
-	# Dropped again, and a second recording starts clean.
+	# Dropped again.
 	if not system_session:
 		trace.instant("after_recording")
 		trace.begin_on("loading", "after_recording")
 		trace.end_on("loading")
 		_check(trace.scope("after_recording") == null, "no scope object with nothing recording")
-	_check(trace.start_recording("user://second.perfetto-trace") == OK, "a second recording starts")
+	# A second recording starts clean, and takes only the categories it names.
+	_check(
+		trace.start_recording("user://second.perfetto-trace", 1024, ["ai"]) == OK,
+		"a second recording starts"
+	)
+	_check(ai.is_enabled(), "ai is recorded by a recording that names it")
+	_check(trace.is_enabled() == system_session, "game is not, unless a system session asks")
+	trace.instant("left_out")
+	ai.instant("kept")
 	_check(trace.stop_recording() == OK, "and stops")
+
+	# Left running: quitting writes it.
+	_check(trace.start_recording("user://quit.perfetto-trace", 1024) == OK, "a third starts")
+	trace.instant("recorded_at_quit")
 	_finished = true
 
 

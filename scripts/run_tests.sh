@@ -59,6 +59,11 @@ run_game
 USER_DIR="$(find "$XDG_DATA_HOME" -name test.perfetto-trace -printf '%h\n' | head -1)"
 python3 "$REPO_ROOT/tests/expect.py" "$TOOLS/trace_processor_shell" "$USER_DIR/test.perfetto-trace" \
 	--process "Godot Perfetto Demo"
+python3 "$REPO_ROOT/tests/expect.py" "$TOOLS/trace_processor_shell" "$USER_DIR/second.perfetto-trace" \
+	--only kept:ai
+# Never stopped: written when the game quit.
+python3 "$REPO_ROOT/tests/expect.py" "$TOOLS/trace_processor_shell" "$USER_DIR/quit.perfetto-trace" \
+	--only recorded_at_quit:game
 
 echo "== system recording through a private traced"
 export PERFETTO_PRODUCER_SOCK_NAME="$WORK/producer.sock"
@@ -69,7 +74,7 @@ for _ in $(seq 1 50); do
 	[[ -S "$PERFETTO_CONSUMER_SOCK_NAME" ]] && break
 	sleep 0.1
 done
-"$TOOLS/perfetto" --txt -c "$REPO_ROOT/configs/game.pbtxt" -o "$WORK/system.perfetto-trace" \
+"$TOOLS/perfetto" --txt -c "$REPO_ROOT/tests/system.pbtxt" -o "$WORK/system.perfetto-trace" \
 	>"$WORK/perfetto.log" 2>&1 &
 RECORD_PID=$!
 sleep 1
@@ -79,7 +84,7 @@ sleep 1
 kill -INT "$RECORD_PID"
 wait "$RECORD_PID" || true
 RECORD_PID=""
-if ! python3 "$REPO_ROOT/tests/expect.py" "$TOOLS/trace_processor_shell" "$WORK/system.perfetto-trace"; then
+if ! python3 "$REPO_ROOT/tests/expect.py" "$TOOLS/trace_processor_shell" "$WORK/system.perfetto-trace" --system; then
 	echo "--- perfetto ---" >&2; cat "$WORK/perfetto.log" >&2
 	echo "--- traced ---" >&2; cat "$WORK/traced.log" >&2
 	exit 1

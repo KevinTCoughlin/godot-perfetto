@@ -200,18 +200,19 @@ x86_64; elsewhere pass `--trace-processor`.
 
 Measured from GDScript calling the singleton on Godot 4.7.2, in nanoseconds
 per `begin()` + `end()` pair unless the row says otherwise. Desktop is a Ryzen
-AI 7 PRO 350 (`tests/bench.gd`, the range of three runs); phone is a Pixel 10
-(the demo's BENCH button, two runs that agreed within 3%).
+AI 7 PRO 350 (`tests/bench.gd`, the range of three runs). The phones ran the
+demo's BENCH button: a Pixel 10 (two runs that agreed within 3%) and a Galaxy
+S24 (the range of three).
 
-| | Desktop | Pixel 10 |
-| --- | --- | --- |
-| No session recording | 200 to 400 | 320 |
-| No session, as one `scope()` | 150 to 350 | 190 |
-| Recording | 400 to 850 | 710 |
-| Recording, with two arguments | 900 to 1650 | 2050 |
-| Recording, as one `scope()` | 750 to 1100 | 1360 |
-| Recording, `begin_on()` + `end_on()` | 600 to 900 | 1280 |
-| Recording, in a named category | 450 to 700 | 780 |
+| | Desktop | Pixel 10 | Galaxy S24 |
+| --- | --- | --- | --- |
+| No session recording | 200 to 400 | 320 | 420 to 450 |
+| No session, as one `scope()` | 150 to 350 | 190 | 310 to 380 |
+| Recording | 400 to 850 | 710 | 970 to 1040 |
+| Recording, with two arguments | 900 to 1650 | 2050 | 2670 to 2740 |
+| Recording, as one `scope()` | 750 to 1100 | 1360 | 1820 to 1920 |
+| Recording, `begin_on()` + `end_on()` | 600 to 900 | 1280 | 1700 to 1770 |
+| Recording, in a named category | 450 to 700 | 780 | 1100 to 1210 |
 
 Most of the no-session cost is the GDScript calls themselves. Tens or
 hundreds of slices a frame are fine; one per entity in a loop of thousands is
@@ -273,6 +274,10 @@ Godot's own Perfetto template (4.7.2, debug) put the engine's `godot` slices
 enabled as well, 573,597 script-call slices. The demo's `demo.detail`
 category stayed out of a default system trace and arrived with
 `-g demo.detail`.
+
+On a Galaxy S24 (Android 17, the same stock template): a system trace held the
+demo's slices, its `waves` track, `demo.detail` and the monitor counters at
+120 frames a second, and the RECORD button wrote a readable trace.
 
 Not tested: the class reference showing in the editor's help (it is compiled
 into the editor library; nothing looks at the help page), Godot versions other

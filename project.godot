@@ -12,6 +12,10 @@ run/main_scene="res://demo/demo.tscn"
 config/features=PackedStringArray("4.4", "GL Compatibility")
 config/icon="res://demo/icon.svg"
 
+[autoload]
+
+Trace="*res://addons/perfetto_trace/trace.gd"
+
 [display]
 
 window/size/viewport_width=540
@@ -19,6 +23,10 @@ window/size/viewport_height=960
 window/stretch/mode="canvas_items"
 window/stretch/aspect="expand"
 window/handheld/orientation=1
+
+[editor_plugins]
+
+enabled=PackedStringArray("res://addons/perfetto_trace/plugin.cfg")
 
 [rendering]
 

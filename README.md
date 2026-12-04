@@ -48,9 +48,28 @@ combine: on a Perfetto template, one system trace holds the engine's
 2. That is all: the extension registers an engine singleton, `PerfettoTrace`.
    There is no plugin to enable and no autoload.
 
-On a platform with no library, `PerfettoTrace` does not exist. Code that must
-run everywhere should check `Engine.has_singleton("PerfettoTrace")` first, as
-`demo/demo.gd` does.
+### A game that also runs elsewhere
+
+On a platform with no library (Windows, macOS, iOS, the web), `PerfettoTrace`
+does not exist, and a script that names it does not compile there. For such a
+game, enable the **Perfetto Trace** plugin (Project Settings, Plugins). It
+adds an autoload, `Trace`, with the same methods: they go to the library
+where there is one and do nothing where there is not.
+
+```gdscript
+Trace.begin("spawn_wave", {"enemies": 40})
+spawn_wave()
+Trace.end()
+```
+
+It costs one more GDScript call per event. `Trace.is_available()` says
+whether the library loaded; `demo/demo.gd` is written this way. To name the
+autoload yourself, add `addons/perfetto_trace/trace.gd` under Project
+Settings, Globals, and leave the plugin off.
+
+Godot still logs three errors at startup about the missing library on those
+platforms. To silence them in an export, add
+`addons/perfetto_trace/*.gdextension` to that preset's exclude filter.
 
 ## API
 
@@ -232,7 +251,8 @@ building the Android library.
 Perfetto's `trace_processor_shell`: slice names and nesting, a worker
 thread's slice on its own thread, argument types, counter samples, scopes
 ended by a return, named-track slices closed from another thread, a monitor
-sample, a named category. It also checks a recording limited to one category
+sample, a named category, the `Trace` autoload (that it has every method the
+library binds, and that all of them are harmless with no library). It also checks a recording limited to one category
 and one left running when the game quits, and that `scripts/summarize.py`
 reads the trace.
 

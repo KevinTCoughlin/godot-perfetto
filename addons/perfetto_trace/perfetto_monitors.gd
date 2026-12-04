@@ -38,10 +38,16 @@ func _init() -> void:
 	# After the game's own nodes, so a frame's sample follows its work.
 	process_priority = 1000
 	process_mode = Node.PROCESS_MODE_ALWAYS
+
+
+func _ready() -> void:
+	# Nothing to do each frame on a platform with no library.
 	set_process(_trace != null)
 
 
 func _process(_delta: float) -> void:
+	if _trace == null:
+		return
 	_frame += 1
 	if _frame < every_frames:
 		return

@@ -5,7 +5,8 @@
 """Check what Perfetto's trace processor reads out of a trace recorded by
 tests/run_tests.gd.
 
-    expect.py TRACE_PROCESSOR_SHELL TRACE [--process NAME | --system | --only NAME:CATEGORY...]
+    expect.py TRACE_PROCESSOR_SHELL TRACE [--process NAME | --system | --only NAME:CATEGORY... |
+              --names NAME:CATEGORY...]
 
 Exit status 1, with what differed, unless the trace holds exactly the test's
 events: the slices and their nesting, the worker thread's slice on a thread of
@@ -92,6 +93,13 @@ def main() -> int:
         if not failures:
             print(summary)
         return 1 if failures else 0
+
+    if option == "--names":
+        # A recording whose event count is not fixed: exactly these distinct
+        # slices, as name:category, and at least one of each.
+        names = sorted({f"{s['name']}:{s['category']}" for s in query(shell, trace, NAMES)})
+        check("the distinct slices in the trace", names, sorted(sys.argv[4:]))
+        return finish(f"trace ok: {', '.join(names)}")
 
     if option == "--only":
         # A recording of chosen categories, or one written at quit: exactly

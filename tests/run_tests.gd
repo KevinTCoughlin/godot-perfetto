@@ -210,6 +210,9 @@ func _same_methods(native: String, stand_in: Object, what: String) -> void:
 	for method in stand_in.get_method_list():
 		have[method.name] = method.args.size()
 	for method in ClassDB.class_get_method_list(native, true):
+		# Not part of the API a game calls.
+		if method.name.begins_with("_"):
+			continue
 		_check(have.has(method.name), "%s has no %s()" % [what, method.name])
 		_check(
 			have.get(method.name, -1) == method.args.size(),

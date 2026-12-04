@@ -86,6 +86,12 @@ grep -Eq '^  enemies +3 +10 +11 +12$' <<<"$SUMMARY"
 grep -Fq 'Frames (frame): 3, 3 over 0.05 ms' <<<"$SUMMARY"
 [[ "$(grep -c ' ms at .*: physics ' <<<"$SUMMARY")" -eq 3 ]]
 
+echo "== a recording started and collected over the debugger connection"
+# Its 4 MiB ring buffer wraps several times: the trace must still be readable.
+"$GODOT_BIN" --headless --path "$REPO_ROOT" --script res://tests/debugger_test.gd
+"$PYTHON" "$REPO_ROOT/tests/expect.py" "$TOOLS/trace_processor_shell" "$USER_DIR/debugger.perfetto-trace" \
+	--names debugger_frame:game
+
 if [[ "$(uname -s)" != "Linux" ]]; then
 	echo "All tests passed (the system recording runs on Linux only)."
 	exit 0

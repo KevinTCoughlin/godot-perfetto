@@ -6,6 +6,8 @@
 
 #include <gdextension_interface.h>
 #include <godot_cpp/classes/engine.hpp>
+#include <godot_cpp/classes/engine_debugger.hpp>
+#include <godot_cpp/variant/callable.hpp>
 #include <godot_cpp/core/class_db.hpp>
 #include <godot_cpp/core/defs.hpp>
 #include <godot_cpp/core/memory.hpp>
@@ -29,6 +31,8 @@ void initialize_perfetto_trace_module(ModuleInitializationLevel p_level) {
 	GDREGISTER_CLASS(godot_perfetto::PerfettoTrace);
 	singleton = memnew(godot_perfetto::PerfettoTrace);
 	Engine::get_singleton()->register_singleton("PerfettoTrace", singleton);
+	// For the editor's Perfetto debugger tab. Costs nothing with no debugger.
+	EngineDebugger::get_singleton()->register_message_capture("perfetto", Callable(singleton, "_debugger_capture"));
 }
 
 void uninitialize_perfetto_trace_module(ModuleInitializationLevel p_level) {
@@ -36,6 +40,7 @@ void uninitialize_perfetto_trace_module(ModuleInitializationLevel p_level) {
 		return;
 	}
 	if (singleton != nullptr) {
+		EngineDebugger::get_singleton()->unregister_message_capture("perfetto");
 		Engine::get_singleton()->unregister_singleton("PerfettoTrace");
 		memdelete(singleton);
 		singleton = nullptr;

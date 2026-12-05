@@ -139,7 +139,8 @@ jobs:
           [[ "$(lipo -archs "$library")" == "arm64" ]]
           # LC_BUILD_VERSION platform 2 is iOS.
           commands="$(otool -l "$library")"
-          grep -A4 LC_BUILD_VERSION <<<"$commands" | grep -Eq 'platform (2|IOS)$'
+          build_version="$(grep -A4 LC_BUILD_VERSION <<<"$commands")"
+          grep -Eq 'platform (2|IOS)$' <<<"$build_version"
           symbols="$(nm -gU "$library")"
           grep -q ' _perfetto_trace_library_init$' <<<"$symbols"
 

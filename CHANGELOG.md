@@ -22,6 +22,8 @@ before 1.0 a minor version may change the API.
   failing exit when frames run over budget or a run is slower than an earlier
   one. The worst frames of the autoload's `frame` slices list the work inside
   them.
+- `scripts/build.sh --ios`: an arm64 iOS library that builds in CI and has
+  not been run on a device; not in the zip.
 - `scripts/record_android.sh -x cpu|heap|power`: sampled call stacks, native
   allocations, and battery and power rails in the same trace.
 

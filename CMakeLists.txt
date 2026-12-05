@@ -30,9 +30,12 @@ elseif(CMAKE_SYSTEM_NAME STREQUAL "Windows")
     set(PERFETTO_TRACE_PLATFORM "windows")
 elseif(CMAKE_SYSTEM_NAME STREQUAL "Darwin")
     set(PERFETTO_TRACE_PLATFORM "macos")
+elseif(CMAKE_SYSTEM_NAME STREQUAL "iOS")
+    # Builds; nobody has run it on a device. See "iOS" in the README.
+    set(PERFETTO_TRACE_PLATFORM "ios")
 else()
     message(FATAL_ERROR
-        "No build for ${CMAKE_SYSTEM_NAME}: Android, Linux, Windows and macOS only.")
+        "No build for ${CMAKE_SYSTEM_NAME}: Android, Linux, Windows, macOS and iOS only.")
 endif()
 
 if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)

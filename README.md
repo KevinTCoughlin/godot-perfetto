@@ -79,6 +79,10 @@ Godot still logs three errors at startup about the missing library on those
 platforms. To silence them in an export, add
 `addons/perfetto_trace/*.gdextension` to that preset's exclude filter.
 
+The same filter on any other preset ships that export without tracing: the
+library is not packed and the `Trace` calls do nothing. A release preset is
+the usual place for it.
+
 ## API
 
 Everything is on the `PerfettoTrace` singleton, in the category `game`.
@@ -145,6 +149,27 @@ PerfettoTrace.begin("run_job")
 Any integer but zero is an id. Steps that share one are joined in order of
 time.
 
+### Without marking anything
+
+With the plugin enabled, the `Trace` autoload fills in what every trace wants
+before the game has marked a thing. Each part has a switch under Project
+Settings, **Perfetto Trace**:
+
+| Setting | Default | In the trace |
+|---|---|---|
+| `automatic/frame_slices` | on | A `frame` slice per process frame on a **Frames** track, a `draw` slice while the rendering server draws on a **Render** track, an instant per physics tick. Category `frames`. |
+| `automatic/monitors` | on | Godot's monitors as counters (next section), and the game's own `Performance.add_custom_monitor()` monitors as `custom.<name>`. |
+| `automatic/render_times` | off | The main viewport's render time on the CPU and the GPU and the frame's setup time, in milliseconds. Turns on the viewport's measurement, which has a small cost. |
+| `automatic/errors` | on | Every error and warning as an instant where it happened, with its message and source line. Category `log`. Godot 4.5 or newer. |
+| `hitches/enabled` | off | See [Catching hitches](#catching-hitches). |
+
+`scripts/summarize.py --frame frame` reads its frame times from those `frame`
+slices. A system trace records the two categories when its config enables
+them; `configs/*.pbtxt` do.
+
+`PerfettoFrames` is the node behind the first row, for a game that would
+rather add it itself and leave the plugin off.
+
 ### Godot's monitors as counters
 
 `PerfettoMonitors` (`addons/perfetto_trace/perfetto_monitors.gd`) is a node
@@ -175,6 +200,19 @@ and pulls the trace. Perfetto's own
 [`record_android_trace`](https://perfetto.dev/docs/quickstart/android-tracing)
 works too: enable the `track_event` data source with the `game` category.
 
+`-x` adds a data source from `configs/extras/` to that recording:
+
+| | In the trace | Needs |
+|---|---|---|
+| `-x cpu` | The game's call stacks, sampled 100 times a second: what the CPU was doing under a slice, down to engine and library functions. | `-p` |
+| `-x heap` | Native allocations with the call stack that made them. The game runs slower while they are followed. | `-p`, and not with `-x cpu` |
+| `-x power` | Battery charge, current and voltage, and the power rails on devices that report them. | |
+
+Godot's stock Android templates, release included, are profileable from the
+shell, so `cpu` and `heap` work on a release export as they do on a debug
+one. The templates are stripped: frames inside the engine show as addresses
+unless the trace is symbolized against an unstripped build.
+
 **From inside, on any supported platform.** For a tester's device with no
 cable, or a desktop:
 
@@ -203,6 +241,26 @@ when it quits. For startup, and for benchmark runs in CI:
 godot --path . -- --perfetto-trace=user://run.perfetto-trace
 # also: --perfetto-buffer-kb=65536 --perfetto-categories=game,ai --perfetto-streaming
 ```
+
+### Catching hitches
+
+The slow frame worth a trace is the one nobody was recording. With
+`hitches/enabled` on, the autoload keeps a recording running in a ring buffer
+and, when a frame runs over `hitches/budget_ms` (50 by default), saves it
+half a second later as `user://perfetto/hitch_<time>_<ms>ms.perfetto-trace`:
+the trace holds the seconds before the hitch and the moment after it. The
+newest `hitches/keep` (5) are kept. `hitches/buffer_kb` (8192) is how far back
+each reaches.
+
+```gdscript
+Trace.hitches.hitch_saved.connect(func(path, frame_ms): print("saved ", path))
+```
+
+Saving writes the whole buffer and is itself a slow frame, so the frames
+right after a save are not judged. While it runs it owns the game's one
+in-process recording: `start_recording()` and the editor's Perfetto tab are
+refused until `Trace.hitches.paused = true`. `PerfettoHitches` is the node,
+for a game that adds one itself.
 
 **From the editor, with no code in the game.** Enable the plugin and run the
 project: the Debugger panel has a **Perfetto** tab.
@@ -259,6 +317,31 @@ Frames (demo_frame): 378, 0 over 16.67 ms; median 3.748, p99 6.542, longest 10.2
 That is the demo on a Pixel 10 (rows trimmed). It needs Python 3.9+ and
 `trace_processor_shell`, which `scripts/fetch_tools.sh` downloads for Linux
 x86_64; elsewhere pass `--trace-processor`.
+
+With the `Trace` autoload's own frame slices, `--frame frame` needs no
+marking in the game, and the worst frames list the outermost slices any thread
+began while each ran.
+
+#### As a check in CI
+
+A benchmark scene, a recording from the command line, and a failing exit when
+it got slower:
+
+```bash
+godot --headless --path . -- --perfetto-trace=user://bench.perfetto-trace  # the game quits itself
+scripts/summarize.py bench.perfetto-trace --frame frame \
+    --max-over 0 \                        # no frame over the budget
+    --baseline main.json --tolerance 20 \  # nothing 20% slower than main's run
+    --json bench.json                      # this run's numbers, the next baseline
+```
+
+`--baseline` compares the frame time (median and 99th percentile) and each
+slice's median with a `--json` file from an earlier run. Differences under
+0.05 ms and slices seen fewer than five times are left out as noise. Compare
+runs from the same machine: a CI runner's speed varies more than 20% from one
+job to the next, so a baseline kept in the repository will fail by chance.
+Record both sides in one job (the base commit, then the change) or use a
+generous tolerance.
 
 ## What an event costs
 
@@ -335,6 +418,13 @@ recording limited to one category, a streamed one (in its file before the
 stop), one left running when the game quits, one asked for on the command
 line, and that `scripts/summarize.py` reads the trace.
 
+A game that runs real frames checks what the autoload adds by itself (frame
+slices, physics ticks, a custom monitor, a warning as an instant on Godot 4.5
+or newer) and the hitch recorder: three slow frames saved with the slice that
+caused them, the oldest trace deleted, nothing saved from smooth frames, and
+the recording handed over while paused. The `draw` slices and the render
+times need a window and are not in the tests.
+
 It then plays the editor to a second game process: a recording started,
 stopped and collected over a debugger connection, first by raw messages and
 then by pressing the Perfetto tab's own controls, with a buffer small enough
@@ -366,6 +456,16 @@ demo's slices, its `waves` track, `demo.detail` and the monitor counters at
 All of that was debug exports. A release export (`template_release`, signed
 with a debug key) on both phones put the same slices and counters in a system
 trace.
+
+The automatic `frame`, `draw` and `physics_tick` events were in the Pixel 10's
+system traces at 60 frames a second. There, `-x cpu` put sampled call stacks in the trace from a debug
+export and from a release one; `-x heap` put 38,672 sampled allocations in
+one and slowed the demo to about a third of its frame rate while it did;
+`-x power` put the battery counters and the Pixel's power rails in. `cpu` and
+`heap` in one recording left every CPU sample without a stack, so the script
+refuses the pair. The device log (`android.log`) recorded nothing on this
+retail build, so there is no `-x logcat`. A release export with the
+`.gdextension` exclude filter held no library.
 
 The Perfetto tab was loaded in a headless editor (it is added to the debugger
 session without errors) and its controls are driven by the tests, on a

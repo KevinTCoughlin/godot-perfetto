@@ -86,6 +86,20 @@ echo "== a recording asked for on the command line"
 "$PYTHON" "$REPO_ROOT/tests/expect.py" "$TOOLS/trace_processor_shell" "$USER_DIR/launch.perfetto-trace" \
 	--only from_launch:ai
 
+echo "== what the Trace autoload adds by itself, and a hitch saved"
+"$GODOT_BIN" --headless --path "$REPO_ROOT" --script res://tests/automatic_game.gd 2>&1 | tee "$WORK/automatic.log"
+AUTOMATIC=(frame:frames physics_tick:frames counter:godot.fps counter:custom.test/answer)
+# Godot 4.4 has no Logger class to hear errors with.
+if grep -q "^automatic test: ok, errors traced" "$WORK/automatic.log"; then
+	AUTOMATIC+=(warning:log)
+else
+	grep -q "^automatic test: ok" "$WORK/automatic.log"
+fi
+"$PYTHON" "$REPO_ROOT/tests/expect.py" "$TOOLS/trace_processor_shell" "$USER_DIR/automatic.perfetto-trace" \
+	--has "${AUTOMATIC[@]}"
+"$PYTHON" "$REPO_ROOT/tests/expect.py" "$TOOLS/trace_processor_shell" "$USER_DIR/hitch.perfetto-trace" \
+	--has slow_work:game hitch:frames frame:frames
+
 echo "== scripts/summarize.py reads that trace"
 SUMMARY="$(TRACE_PROCESSOR="$TOOLS/trace_processor_shell" "$PYTHON" "$REPO_ROOT/scripts/summarize.py" \
 	"$USER_DIR/test.perfetto-trace" --frame frame --budget-ms 0.05)"
@@ -94,6 +108,34 @@ grep -Eq '^  game +physics +3 ' <<<"$SUMMARY"
 grep -Eq '^  enemies +3 +10 +11 +12$' <<<"$SUMMARY"
 grep -Fq 'Frames (frame): 3, 3 over 0.05 ms' <<<"$SUMMARY"
 [[ "$(grep -c ' ms at .*: physics ' <<<"$SUMMARY")" -eq 3 ]]
+
+echo "== and fails a run that is over budget or slower than a baseline"
+summarize() {
+	TRACE_PROCESSOR="$TOOLS/trace_processor_shell" "$PYTHON" "$REPO_ROOT/scripts/summarize.py" "$@" >"$WORK/gate.log" 2>&1
+}
+summarize "$USER_DIR/test.perfetto-trace" --frame frame --budget-ms 0.05 --max-over 3 --json "$WORK/now.json"
+if summarize "$USER_DIR/test.perfetto-trace" --frame frame --budget-ms 0.05 --max-over 2; then
+	echo "--max-over 2 passed a trace with 3 frames over budget" >&2
+	exit 1
+fi
+summarize "$USER_DIR/test.perfetto-trace" --frame frame --baseline "$WORK/now.json"
+# The same numbers as a baseline from a run twice as fast.
+"$PYTHON" - "$WORK/now.json" "$WORK/faster.json" <<'HALVE'
+import json, sys
+numbers = json.load(open(sys.argv[1]))
+numbers["frames"]["median_ms"] /= 2
+numbers["frames"]["p99_ms"] /= 2
+json.dump(numbers, open(sys.argv[2], "w"))
+HALVE
+if summarize "$USER_DIR/test.perfetto-trace" --frame frame --baseline "$WORK/faster.json"; then
+	echo "--baseline passed a trace twice as slow as its baseline" >&2
+	exit 1
+fi
+grep -q "frame median: .* (+100%)" "$WORK/gate.log"
+# The autoload's frame slices are on a track of their own: the worst frames
+# still name the work inside them.
+summarize "$USER_DIR/hitch.perfetto-trace" --frame frame --categories frames,game --worst 1
+grep -q " ms at .*: slow_work " "$WORK/gate.log"
 
 echo "== a recording started and collected over the debugger connection"
 # The game outruns the 2 MiB ring buffer: what is left must still be readable.

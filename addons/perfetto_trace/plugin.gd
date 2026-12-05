@@ -15,6 +15,13 @@ var _debugger_tab: EditorDebuggerPlugin
 
 
 func _enter_tree() -> void:
+	# Shown under Project Settings, Perfetto Trace; trace.gd acts on them.
+	var settings: Dictionary = preload("res://addons/perfetto_trace/trace.gd").SETTINGS
+	for path: String in settings:
+		if not ProjectSettings.has_setting(path):
+			ProjectSettings.set_setting(path, settings[path])
+		ProjectSettings.set_initial_value(path, settings[path])
+		ProjectSettings.set_as_basic(path, true)
 	_debugger_tab = DebuggerTab.new()
 	add_debugger_plugin(_debugger_tab)
 

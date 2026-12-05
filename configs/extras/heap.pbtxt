@@ -1,0 +1,20 @@
+# SPDX-FileCopyrightText: 2026 Kevin Coughlin
+#
+# SPDX-License-Identifier: MIT
+#
+# scripts/record_android.sh -x heap: native allocations (malloc, and so
+# Godot's own allocator) with the call stack that made them, sampled every
+# 4 KiB allocated. The app must be debuggable or profileable. The game runs
+# slower while its allocations are followed: read frame times from another
+# recording.
+data_sources {
+  config {
+    name: "android.heapprofd"
+    heapprofd_config {
+      sampling_interval_bytes: 4096
+      process_cmdline: "PACKAGE"
+      shmem_size_bytes: 8388608
+      block_client: true
+    }
+  }
+}

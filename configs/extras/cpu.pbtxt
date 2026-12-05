@@ -1,0 +1,28 @@
+# SPDX-FileCopyrightText: 2026 Kevin Coughlin
+#
+# SPDX-License-Identifier: MIT
+#
+# scripts/record_android.sh -x cpu: the game's call stacks, sampled 100 times
+# a second on each CPU it runs on, so the time under a slice can be read down
+# to engine and library functions. The app must be debuggable or profileable
+# (a debug export is; see the README for a release export). Godot's stock
+# templates are stripped: their frames show as addresses unless the trace is
+# symbolized against an unstripped library.
+data_sources {
+  config {
+    name: "linux.perf"
+    perf_event_config {
+      timebase {
+        counter: SW_CPU_CLOCK
+        frequency: 100
+        timestamp_clock: PERF_CLOCK_MONOTONIC
+      }
+      callstack_sampling {
+        scope {
+          target_cmdline: "PACKAGE"
+        }
+        kernel_frames: false
+      }
+    }
+  }
+}

@@ -1,0 +1,113 @@
+# SPDX-FileCopyrightText: 2026 Kevin Coughlin
+#
+# SPDX-License-Identifier: MIT
+extends SceneTree
+
+## What the Trace autoload adds on its own, over real frames: frame slices,
+## monitors as counters, errors as instants. Then PerfettoHitches: a slow
+## frame is saved with what led up to it. scripts/run_tests.sh reads
+## user://automatic.perfetto-trace and user://hitch.perfetto-trace.
+
+const TRACE_PATH := "user://automatic.perfetto-trace"
+const HITCH_PATH := "user://hitch.perfetto-trace"
+const HITCH_FOLDER := "user://hitches"
+const TIMEOUT_MSEC := 20_000
+
+var _failures: PackedStringArray = []
+var _saved: Array[String] = []
+
+
+func _initialize() -> void:
+	await _run()
+	for failure in _failures:
+		push_error(failure)
+	if _failures.is_empty():
+		# Godot 4.4 has no Logger to hear errors with.
+		print(
+			(
+				"automatic test: ok, errors %s"
+				% ("traced" if ClassDB.class_exists("Logger") else "unheard")
+			)
+		)
+	quit(0 if _failures.is_empty() else 1)
+
+
+func _check(ok: bool, what: String) -> bool:
+	if not ok:
+		_failures.append(what)
+	return ok
+
+
+func _run() -> void:
+	var trace: Object = Engine.get_singleton("PerfettoTrace")
+	if not _check(root.get_node_or_null("Trace") != null, "the Trace autoload is in the tree"):
+		return
+	Performance.add_custom_monitor("test/answer", func() -> int: return 42)
+	Performance.add_custom_monitor("test/words", func() -> String: return "not a number")
+
+	_check(trace.start_recording(TRACE_PATH, 1024) == OK, "start")
+	for frame in 5:
+		await process_frame
+	push_warning("a warning for the trace")
+	await physics_frame
+	await process_frame
+	_check(trace.stop_recording() == OK, "stop")
+	# Left registered, their lambdas outlive GDScript at exit and Godot crashes.
+	Performance.remove_custom_monitor("test/answer")
+	Performance.remove_custom_monitor("test/words")
+
+	var hitches := PerfettoHitches.new()
+	# Well over what a busy CI machine does to a frame by itself. If one
+	# does run that long, the trace it saves is one more than is counted on.
+	hitches.budget_ms = 100.0
+	hitches.after_seconds = 0.1
+	hitches.buffer_kb = 512
+	hitches.folder = HITCH_FOLDER
+	hitches.keep = 2
+	hitches.hitch_saved.connect(func(path: String, _ms: float) -> void: _saved.append(path))
+	root.add_child(hitches)
+	await _frames_until(hitches.is_recording)
+	if not _check(hitches.is_recording(), "the hitch recorder is recording"):
+		return
+	_check(trace.start_recording("user://x") == ERR_ALREADY_IN_USE, "it owns the recording")
+
+	# Smooth frames save nothing.
+	for frame in 10:
+		await process_frame
+	_check(_saved.is_empty(), "nothing saved without a hitch")
+
+	var with_slow_work := ""
+	for hitch in 3:
+		var before := _saved.size()
+		trace.begin("slow_work", {"hitch": hitch})
+		OS.delay_msec(250)
+		trace.end()
+		await _frames_until(func() -> bool: return _saved.size() > before)
+		if not _check(_saved.size() > before, "hitch %d was saved" % hitch):
+			return
+		with_slow_work = _saved[before]
+		# A name holds its second: keep the three apart.
+		await create_timer(1.1).timeout
+	var kept := DirAccess.get_files_at(HITCH_FOLDER)
+	_check(kept.size() == 2, "two traces are kept: %s" % [kept])
+	_check(not FileAccess.file_exists(_saved[0]), "the oldest was deleted")
+	DirAccess.copy_absolute(with_slow_work, ProjectSettings.globalize_path(HITCH_PATH))
+
+	hitches.paused = true
+	_check(not hitches.is_recording(), "paused, it gives the recording up")
+	_check(trace.start_recording("user://x.perfetto-trace", 64) == OK, "to the game")
+	hitches.paused = false
+	for frame in 5:
+		await process_frame
+	_check(not hitches.is_recording(), "and waits while the game records")
+	_check(trace.stop_recording() == OK, "the game stops")
+	hitches.queue_free()
+	await process_frame
+	for file in DirAccess.get_files_at(HITCH_FOLDER):
+		DirAccess.remove_absolute(HITCH_FOLDER.path_join(file))
+
+
+func _frames_until(done: Callable) -> void:
+	var deadline := Time.get_ticks_msec() + TIMEOUT_MSEC
+	while not done.call() and Time.get_ticks_msec() < deadline:
+		await process_frame

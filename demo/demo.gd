@@ -56,7 +56,7 @@ func _ready() -> void:
 	# Below the buttons, so its lines do not move them.
 	_bench_label = Label.new()
 	column.add_child(_bench_label)
-	add_child(PerfettoMonitors.new())
+	# Frame slices, Godot's monitors and errors come from the Trace autoload.
 	_add_wave()
 
 

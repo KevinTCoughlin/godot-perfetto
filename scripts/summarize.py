@@ -6,6 +6,8 @@
 
     summarize.py TRACE [--frame NAME] [--budget-ms 16.7] [--worst 5]
                        [--categories game,ai] [--trace-processor PATH]
+                       [--max-over N] [--json OUT] [--baseline JSON]
+                       [--tolerance 20]
 
 Always: each slice name with its count, total, median, 95th percentile and
 longest, and each counter with its range.
@@ -13,6 +15,12 @@ longest, and each counter with its range.
 With --frame NAME, where NAME is the slice the game wraps a frame's work in:
 how many of those ran over the budget, and for the worst few, which slices
 inside them took the time.
+
+As a check in CI, where a nonzero exit fails the job: --max-over N fails when
+more than N frames ran over the budget. --json OUT writes the numbers to a
+file; --baseline JSON compares this trace with such a file from an earlier
+run and fails when the frame time (median or 99th percentile) or any slice's
+median is more than --tolerance percent slower.
 
 It asks Perfetto's trace_processor_shell, found through --trace-processor,
 $TRACE_PROCESSOR, this repository's .cache/tools (scripts/fetch_tools.sh) or
@@ -23,6 +31,7 @@ from __future__ import annotations
 import argparse
 import csv
 import io
+import json
 import os
 import shutil
 import subprocess
@@ -73,6 +82,30 @@ def table(headers: list[str], rows: list[list[str]], left: int = 1) -> None:
         print("  " + "  ".join(cells).rstrip())
 
 
+# Below these, a difference is noise whatever its percentage.
+REGRESSION_FLOOR_MS = 0.05
+REGRESSION_MIN_COUNT = 5
+
+
+def regressions(now: dict, before: dict, tolerance: float) -> list[str]:
+    """What in `now` is more than `tolerance` percent slower than in `before`."""
+    found = []
+
+    def compare(what: str, current: float, baseline: float) -> None:
+        if current - baseline > REGRESSION_FLOOR_MS and current > baseline * (1 + tolerance / 100):
+            change = f"+{(current / baseline - 1) * 100:.0f}%" if baseline > 0 else "new"
+            found.append(f"{what}: {baseline:.3f} -> {current:.3f} ms ({change})")
+
+    if now.get("frames") and before.get("frames"):
+        compare("frame median", now["frames"]["median_ms"], before["frames"]["median_ms"])
+        compare("frame p99", now["frames"]["p99_ms"], before["frames"]["p99_ms"])
+    for name, current in now["slices"].items():
+        baseline = before["slices"].get(name)
+        if baseline and min(current["count"], baseline["count"]) >= REGRESSION_MIN_COUNT:
+            compare(f"{name} median", current["median_ms"], baseline["median_ms"])
+    return found
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("trace")
@@ -81,9 +114,19 @@ def main() -> int:
     parser.add_argument("--worst", type=int, default=5, help="how many of the longest frames to break down")
     parser.add_argument("--categories", default="", help="comma-separated; default: every track-event category")
     parser.add_argument("--trace-processor", metavar="PATH")
+    parser.add_argument("--max-over", type=int, metavar="N", help="fail if more than N frames ran over the budget")
+    parser.add_argument("--json", metavar="OUT", help="write the numbers to this file")
+    parser.add_argument("--baseline", metavar="JSON", help="fail if slower than this earlier --json file")
+    parser.add_argument("--tolerance", type=float, default=20.0, help="percent slower that --baseline allows (default 20)")
     args = parser.parse_args()
+    if args.max_over is not None and not args.frame:
+        parser.error("--max-over needs --frame")
     if not os.path.isfile(args.trace):
         sys.exit(f"No such trace: {args.trace}")
+    before = None
+    if args.baseline:
+        with open(args.baseline, encoding="utf-8") as f:
+            before = json.load(f)
     shell = find_shell(args.trace_processor)
 
     names = [c.strip() for c in args.categories.split(",") if c.strip()]
@@ -129,8 +172,37 @@ def main() -> int:
             [[c["name"], c["n"], f"{float(c['lo']):g}", f"{float(c['mean']):.4g}", f"{float(c['hi']):g}"] for c in counters],
         )
 
+    numbers: dict = {
+        "frames": None,
+        "slices": {
+            f"{s['category']}/{s['name']}": {
+                "count": int(s["n"]),
+                "median_ms": float(s["p50"]) / 1e6,
+                "p95_ms": float(s["p95"]) / 1e6,
+                "longest_ms": float(s["longest"]) / 1e6,
+            }
+            for s in slices
+        },
+    }
+
+    def finish(status: int) -> int:
+        """Write --json, compare with --baseline; the exit status."""
+        if args.json:
+            with open(args.json, "w", encoding="utf-8") as f:
+                json.dump(numbers, f, indent=1, sort_keys=True)
+                f.write("\n")
+        if before is not None:
+            slower = regressions(numbers, before, args.tolerance)
+            if slower:
+                print(f"\nSlower than {args.baseline} by more than {args.tolerance:g}%:")
+                for line in slower:
+                    print(f"  {line}")
+                return 1
+            print(f"\nNo slower than {args.baseline} (within {args.tolerance:g}%).")
+        return status
+
     if not args.frame:
-        return 0
+        return finish(0)
     budget = int(args.budget_ms * 1e6)
     frames = query(
         shell,
@@ -143,24 +215,40 @@ def main() -> int:
     )[0]
     if int(frames["n"]) == 0:
         print(f"\nNo slice named {args.frame!r}.")
-        return 1
+        return finish(1)
+    numbers["frames"] = {
+        "count": int(frames["n"]),
+        "over_budget": int(frames["over"]),
+        "budget_ms": args.budget_ms,
+        "median_ms": float(frames["p50"]) / 1e6,
+        "p99_ms": float(frames["p99"]) / 1e6,
+        "longest_ms": float(frames["longest"]) / 1e6,
+    }
     print(
         f"\nFrames ({args.frame}): {frames['n']}, {frames['over']} over {args.budget_ms:.2f} ms; "
         f"median {ms(frames['p50'])}, p99 {ms(frames['p99'])}, longest {ms(frames['longest'])} ms"
     )
-    # The longest frames, each with the slices directly inside it.
+    # The longest frames, each with the slices directly inside it. A frame
+    # slice on a track of its own (the Trace autoload's) has no children:
+    # for those, the outermost slices any thread began while it ran.
     worst = query(
         shell,
         args.trace,
         f"""
         with worst as (
-          select s.id, s.ts, s.dur from slice s
+          select s.id, s.ts, s.dur, s.category,
+                 s.track_id not in (select id from thread_track) as on_track
+          from slice s
           where {in_categories} and s.name = {quoted(args.frame)} and s.dur > 0
           order by s.dur desc limit {max(args.worst, 0)}
         )
         select w.id, w.ts - (select start_ts from trace_bounds) as at, w.dur,
                c.name as child, sum(c.dur) as child_total, count(c.id) as child_n
-        from worst w left join slice c on c.parent_id = w.id and c.dur > 0
+        from worst w left join slice c on c.dur > 0 and (
+          c.parent_id = w.id
+          or (w.on_track and c.depth = 0 and c.category != w.category
+              and c.ts >= w.ts and c.ts < w.ts + w.dur
+              and c.track_id in (select id from thread_track)))
         group by w.id, c.name order by w.dur desc, w.id, child_total desc;
         """,
     )
@@ -173,7 +261,10 @@ def main() -> int:
             parts.append(f"{row['child']} {ms(row['child_total'])}" + (f" x{row['child_n']}" if int(row["child_n"]) > 1 else ""))
     for frame_id, head in heads.items():
         print(head + (": " + ", ".join(seen[frame_id]) if seen[frame_id] else ""))
-    return 0
+    if args.max_over is not None and int(frames["over"]) > args.max_over:
+        print(f"\n{frames['over']} frames over {args.budget_ms:.2f} ms: more than the {args.max_over} allowed.")
+        return finish(1) or 1
+    return finish(0)
 
 
 if __name__ == "__main__":

@@ -54,12 +54,94 @@ class NoCategory:
 		pass
 
 
+## Project settings the plugin registers, with what they are when unset. As
+## an autoload this node adds what they ask for, so a trace has frames,
+## counters and errors in it before the game marks anything itself.
+const SETTINGS := {
+	"perfetto_trace/automatic/frame_slices": true,
+	"perfetto_trace/automatic/monitors": true,
+	"perfetto_trace/automatic/render_times": false,
+	"perfetto_trace/automatic/errors": true,
+	"perfetto_trace/hitches/enabled": false,
+	"perfetto_trace/hitches/budget_ms": 50.0,
+	"perfetto_trace/hitches/buffer_kb": 8192,
+	"perfetto_trace/hitches/keep": 5,
+}
+
+## Godot 4.5 and newer can hand every error and warning to a script. Compiled
+## from this text only there: an older editor would refuse a file that names
+## the Logger class.
+const ERROR_LOGGER := """
+extends Logger
+
+var _category: Object
+
+
+func _log_error(
+	function: String, file: String, line: int, code: String, rationale: String,
+	_editor_notify: bool, error_type: int, _script_backtraces: Array
+) -> void:
+	if _category.is_enabled():
+		var kind: String = ["error", "warning", "script error", "shader error"][clampi(error_type, 0, 3)]
+		_category.instant(kind, {
+			"message": rationale if not rationale.is_empty() else code,
+			"at": "%s:%d" % [file, line],
+			"function": function,
+		})
+
+
+func _log_message(_message: String, _error: bool) -> void:
+	pass
+"""
+
+## The PerfettoHitches node this autoload added, if the project asks for one.
+var hitches: Node = null
+
 var _trace: Object = null
+var _error_logger: RefCounted = null
 
 
 func _init() -> void:
 	if Engine.has_singleton("PerfettoTrace"):
 		_trace = Engine.get_singleton("PerfettoTrace")
+
+
+func _ready() -> void:
+	if _trace == null:
+		return
+	if _setting("automatic/frame_slices"):
+		add_child(preload("res://addons/perfetto_trace/perfetto_frames.gd").new())
+	if _setting("automatic/monitors") or _setting("automatic/render_times"):
+		var monitors: Node = preload("res://addons/perfetto_trace/perfetto_monitors.gd").new()
+		if not _setting("automatic/monitors"):
+			monitors.monitors = {}
+			monitors.custom_monitors = false
+		monitors.render_times = _setting("automatic/render_times")
+		add_child(monitors)
+	if _setting("automatic/errors") and ClassDB.class_exists("Logger"):
+		var script := GDScript.new()
+		script.source_code = ERROR_LOGGER
+		if script.reload() == OK:
+			_error_logger = script.new()
+			_error_logger.set("_category", _trace.category("log"))
+			OS.call("add_logger", _error_logger)
+	if _setting("hitches/enabled"):
+		hitches = preload("res://addons/perfetto_trace/perfetto_hitches.gd").new()
+		hitches.budget_ms = _setting("hitches/budget_ms")
+		hitches.buffer_kb = _setting("hitches/buffer_kb")
+		hitches.keep = _setting("hitches/keep")
+		add_child(hitches)
+
+
+func _exit_tree() -> void:
+	if _error_logger != null:
+		OS.call("remove_logger", _error_logger)
+		_error_logger = null
+
+
+func _setting(name: String) -> Variant:
+	var path := "perfetto_trace/%s" % name
+	return ProjectSettings.get_setting(path, SETTINGS[path])
 
 
 ## Whether the library is loaded on this platform.

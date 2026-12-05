@@ -100,6 +100,9 @@ if [[ "$IOS" -eq 1 ]]; then
 	BUILD_DIR="$BUILD_DIR-ios"
 	# Godot 4's own floor on iOS.
 	CONFIGURE_ARGS+=(-DCMAKE_SYSTEM_NAME=iOS -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_OSX_DEPLOYMENT_TARGET=12.0)
+	# godot-cpp 4.4 looks Cocoa up for every Apple build and stops when the
+	# iOS SDK has none; it links it on macOS only.
+	CONFIGURE_ARGS+=(-DCOCOA_LIBRARY=unused-on-ios)
 elif [[ "$HOST" == "Darwin" && -z "$ANDROID_ABI" ]]; then
 	# One library for both Mac architectures.
 	CONFIGURE_ARGS+=("-DCMAKE_OSX_ARCHITECTURES=arm64;x86_64" -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0)

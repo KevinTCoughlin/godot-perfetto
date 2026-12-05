@@ -136,10 +136,12 @@ jobs:
         run: |
           set -euo pipefail
           library="addons/perfetto_trace/bin/libperfetto_trace.ios.template_release.arm64.dylib"
-          lipo -archs "$library" | grep -qx arm64
+          [[ "$(lipo -archs "$library")" == "arm64" ]]
           # LC_BUILD_VERSION platform 2 is iOS.
-          otool -l "$library" | grep -A4 LC_BUILD_VERSION | grep -Eq 'platform (2|IOS)$'
-          nm -gU "$library" | grep -q ' _perfetto_trace_library_init$'
+          commands="$(otool -l "$library")"
+          grep -A4 LC_BUILD_VERSION <<<"$commands" | grep -Eq 'platform (2|IOS)$'
+          symbols="$(nm -gU "$library")"
+          grep -q ' _perfetto_trace_library_init$' <<<"$symbols"
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

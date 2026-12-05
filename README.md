@@ -79,6 +79,10 @@ Godot still logs three errors at startup about the missing library on those
 platforms. To silence them in an export, add
 `addons/perfetto_trace/*.gdextension` to that preset's exclude filter.
 
+The same filter on any other preset ships that export without tracing: the
+library is not packed and the `Trace` calls do nothing. A release preset is
+the usual place for it.
+
 ## API
 
 Everything is on the `PerfettoTrace` singleton, in the category `game`.
@@ -195,6 +199,19 @@ game's events, scheduler, CPU frequency, frame timeline), starts the package,
 and pulls the trace. Perfetto's own
 [`record_android_trace`](https://perfetto.dev/docs/quickstart/android-tracing)
 works too: enable the `track_event` data source with the `game` category.
+
+`-x` adds a data source from `configs/extras/` to that recording:
+
+| | In the trace | Needs |
+|---|---|---|
+| `-x cpu` | The game's call stacks, sampled 100 times a second: what the CPU was doing under a slice, down to engine and library functions. | `-p` |
+| `-x heap` | Native allocations with the call stack that made them. The game runs slower while they are followed. | `-p`, and not with `-x cpu` |
+| `-x power` | Battery charge, current and voltage, and the power rails on devices that report them. | |
+
+Godot's stock Android templates, release included, are profileable from the
+shell, so `cpu` and `heap` work on a release export as they do on a debug
+one. The templates are stripped: frames inside the engine show as addresses
+unless the trace is symbolized against an unstripped build.
 
 **From inside, on any supported platform.** For a tester's device with no
 cable, or a desktop:
@@ -414,6 +431,16 @@ demo's slices, its `waves` track, `demo.detail` and the monitor counters at
 All of that was debug exports. A release export (`template_release`, signed
 with a debug key) on both phones put the same slices and counters in a system
 trace.
+
+The automatic `frame`, `draw` and `physics_tick` events were in the Pixel 10's
+system traces at 60 frames a second. There, `-x cpu` put sampled call stacks in the trace from a debug
+export and from a release one; `-x heap` put 38,672 sampled allocations in
+one and slowed the demo to about a third of its frame rate while it did;
+`-x power` put the battery counters and the Pixel's power rails in. `cpu` and
+`heap` in one recording left every CPU sample without a stack, so the script
+refuses the pair. The device log (`android.log`) recorded nothing on this
+retail build, so there is no `-x logcat`. A release export with the
+`.gdextension` exclude filter held no library.
 
 The Perfetto tab was loaded in a headless editor (it is added to the debugger
 session without errors) and its controls are driven by the tests, on a

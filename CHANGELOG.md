@@ -18,6 +18,8 @@ before 1.0 a minor version may change the API.
 - `PerfettoHitches`: a recording kept running that is saved when a frame runs
   over budget.
 - `configs/*.pbtxt` enable the `frames` and `log` categories.
+- `scripts/record_android.sh -x cpu|heap|power`: sampled call stacks, native
+  allocations, and battery and power rails in the same trace.
 
 ## 0.1.0
 

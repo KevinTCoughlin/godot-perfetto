@@ -9,12 +9,17 @@
 #
 #   scripts/record_android.sh [-o out.perfetto-trace] [-c config.pbtxt]
 #                             [-p package] [-t seconds] [-g category]...
-#                             [-s serial]
+#                             [-s serial] [-x extra]...
 #
 # With -p the package is started (or restarted) once the recording runs, so
 # the trace has its launch. Each -g also records a PerfettoTrace.category()
 # of that name. -s picks one of several attached devices. The device must be
 # unlocked.
+#
+# Each -x adds a data source from configs/extras/: cpu (the game's call
+# stacks, sampled), heap (its native allocations), power (battery and power
+# rails). cpu and heap need -p and an app that is debuggable or profileable,
+# and go in separate recordings: together, the samples lose their stacks.
 
 set -euo pipefail
 
@@ -25,8 +30,9 @@ CONFIG="$REPO_ROOT/configs/android.pbtxt"
 PACKAGE=""
 SECONDS_TO_RECORD=""
 CATEGORIES=()
+EXTRAS=()
 
-while getopts "o:c:p:t:g:s:h" opt; do
+while getopts "o:c:p:t:g:s:x:h" opt; do
 	case "$opt" in
 		o) OUT="$OPTARG" ;;
 		c) CONFIG="$OPTARG" ;;
@@ -34,7 +40,8 @@ while getopts "o:c:p:t:g:s:h" opt; do
 		t) SECONDS_TO_RECORD="$OPTARG" ;;
 		g) CATEGORIES+=("$OPTARG") ;;
 		s) export ANDROID_SERIAL="$OPTARG" ;;
-		h) sed -n '6,18p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
+		x) EXTRAS+=("$OPTARG") ;;
+		h) sed -n '6,23p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
 		*) exit 2 ;;
 	esac
 done
@@ -58,6 +65,27 @@ if [[ "${#CATEGORIES[@]}" -gt 0 ]] && ! grep -q "enabled_categories: \"${CATEGOR
 	echo "The config has no 'enabled_categories: \"game\"' line to add categories beside." >&2
 	exit 2
 fi
+
+if [[ -n "$PACKAGE" && ! "$PACKAGE" =~ ^[A-Za-z0-9_.]+$ ]]; then
+	echo "Not a package name: $PACKAGE" >&2
+	exit 2
+fi
+if [[ " ${EXTRAS[*]} " == *" cpu "* && " ${EXTRAS[*]} " == *" heap "* ]]; then
+	echo "-x cpu and -x heap go in separate recordings: together, the CPU samples lose their call stacks." >&2
+	exit 2
+fi
+for extra in "${EXTRAS[@]}"; do
+	fragment="$REPO_ROOT/configs/extras/$extra.pbtxt"
+	if [[ ! "$extra" =~ ^[a-z]+$ || ! -f "$fragment" ]]; then
+		echo "No such extra: $extra (there are: $(cd "$REPO_ROOT/configs/extras" && ls | sed 's/\.pbtxt$//' | tr '\n' ' '))" >&2
+		exit 2
+	fi
+	if grep -q '"PACKAGE"' "$fragment" && [[ -z "$PACKAGE" ]]; then
+		echo "-x $extra needs -p PACKAGE: it follows one app." >&2
+		exit 2
+	fi
+	TEXT+=$'\n'"$(sed "s/\"PACKAGE\"/\"$PACKAGE\"/" "$fragment")"
+done
 
 echo "Recording on $("$ADB" get-serialno) ..."
 printf '%s\n' "$TEXT" | "$ADB" shell perfetto --txt -c - -o "$REMOTE" &

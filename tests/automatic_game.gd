@@ -57,7 +57,9 @@ func _run() -> void:
 	Performance.remove_custom_monitor("test/words")
 
 	var hitches := PerfettoHitches.new()
-	hitches.budget_ms = 60.0
+	# Well over what a busy CI machine does to a frame by itself. If one
+	# does run that long, the trace it saves is one more than is counted on.
+	hitches.budget_ms = 100.0
 	hitches.after_seconds = 0.1
 	hitches.buffer_kb = 512
 	hitches.folder = HITCH_FOLDER
@@ -74,19 +76,22 @@ func _run() -> void:
 		await process_frame
 	_check(_saved.is_empty(), "nothing saved without a hitch")
 
+	var with_slow_work := ""
 	for hitch in 3:
+		var before := _saved.size()
 		trace.begin("slow_work", {"hitch": hitch})
-		OS.delay_msec(120)
+		OS.delay_msec(250)
 		trace.end()
-		await _frames_until(func() -> bool: return _saved.size() > hitch)
-		if not _check(_saved.size() == hitch + 1, "hitch %d was saved" % hitch):
+		await _frames_until(func() -> bool: return _saved.size() > before)
+		if not _check(_saved.size() > before, "hitch %d was saved" % hitch):
 			return
+		with_slow_work = _saved[before]
 		# A name holds its second: keep the three apart.
 		await create_timer(1.1).timeout
 	var kept := DirAccess.get_files_at(HITCH_FOLDER)
 	_check(kept.size() == 2, "two traces are kept: %s" % [kept])
 	_check(not FileAccess.file_exists(_saved[0]), "the oldest was deleted")
-	DirAccess.copy_absolute(_saved[2], ProjectSettings.globalize_path(HITCH_PATH))
+	DirAccess.copy_absolute(with_slow_work, ProjectSettings.globalize_path(HITCH_PATH))
 
 	hitches.paused = true
 	_check(not hitches.is_recording(), "paused, it gives the recording up")

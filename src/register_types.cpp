@@ -33,6 +33,9 @@ void initialize_perfetto_trace_module(ModuleInitializationLevel p_level) {
 	Engine::get_singleton()->register_singleton("PerfettoTrace", singleton);
 	// For the editor's Perfetto debugger tab. Costs nothing with no debugger.
 	EngineDebugger::get_singleton()->register_message_capture("perfetto", Callable(singleton, "_debugger_capture"));
+	// Before any scene or autoload: a recording asked for on the command
+	// line holds the game's startup.
+	singleton->start_from_command_line();
 }
 
 void uninitialize_perfetto_trace_module(ModuleInitializationLevel p_level) {

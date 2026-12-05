@@ -138,13 +138,26 @@ public:
 	/// A point in time on that track.
 	void instant_on(const godot::String &p_track, const godot::String &p_name, const godot::Dictionary &p_args = godot::Dictionary(), int64_t p_id = 0);
 
+	/// Make the next slice or instant the calling thread begins, in any
+	/// category, a step of flow `p_id`. A trace viewer joins the steps of
+	/// one flow with arrows, in order of time: from the slice that queued a
+	/// job to the slice that ran it on another thread. Zero means no flow.
+	void flow(int64_t p_id);
+
 	/// Start an in-process recording into a ring buffer of `p_buffer_kb`, to
 	/// be written to `p_path` (`user://` and `res://` work) by
 	/// `stop_recording()`, or when the game quits. It records every category,
-	/// or only those named in `p_categories`. ERR_ALREADY_IN_USE while one is
+	/// or only those named in `p_categories`. With `p_streaming` the buffer
+	/// is written to the file every second instead, so the trace holds the
+	/// whole session however long it runs. ERR_ALREADY_IN_USE while one is
 	/// running.
 	godot::Error start_recording(const godot::String &p_path, int64_t p_buffer_kb = 16384,
-			const godot::PackedStringArray &p_categories = godot::PackedStringArray());
+			const godot::PackedStringArray &p_categories = godot::PackedStringArray(), bool p_streaming = false);
+	/// Start the recording the game's own command line asks for, if it does:
+	/// `--perfetto-trace=PATH`, with `--perfetto-buffer-kb=N`,
+	/// `--perfetto-categories=A,B` and `--perfetto-streaming`, after the `--`
+	/// that separates the game's arguments from the engine's.
+	void start_from_command_line();
 	/// Stop the recording and write the trace. ERR_DOES_NOT_EXIST when none
 	/// is running, ERR_ALREADY_IN_USE when the one running was started from
 	/// the editor's debugger tab, or the file error.
@@ -167,7 +180,8 @@ protected:
 	static void _bind_methods();
 
 private:
-	godot::Error start_session(const godot::String &p_path, int64_t p_buffer_kb, const godot::PackedStringArray &p_categories);
+	godot::Error start_session(const godot::String &p_path, int64_t p_buffer_kb, const godot::PackedStringArray &p_categories,
+			bool p_streaming);
 	godot::Error stop_session(godot::PackedByteArray &r_bytes);
 	bool is_recording_for_debugger() const;
 	void send_debugger_state(godot::Error p_error) const;
@@ -176,6 +190,8 @@ private:
 	std::unique_ptr<perfetto::TracingSession> session;
 	/// Empty while the recording is one the editor's debugger asked for.
 	godot::String recording_path;
+	/// The SDK is writing the trace to `recording_path` as it goes.
+	bool streaming = false;
 };
 
 /// Start the SDK and register the track-event data source. Once per process.

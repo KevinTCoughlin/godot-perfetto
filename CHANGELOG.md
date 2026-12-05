@@ -3,6 +3,15 @@
 Notable changes, newest first. Versions follow [semantic versioning](https://semver.org);
 before 1.0 a minor version may change the API.
 
+## Unreleased
+
+- `PerfettoTrace.flow(id)`: arrows that join slices across threads and
+  tracks.
+- `start_recording(..., streaming = true)`: the trace is written to its file
+  as it runs, for sessions longer than a buffer.
+- `--perfetto-trace=PATH` on the game's command line records from before the
+  first script runs.
+
 ## 0.1.0
 
 The first release.

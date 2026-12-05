@@ -112,6 +112,19 @@ func _run() -> void:
 	ai.begin_on("pathfinding", "request")
 	ai.end_on("pathfinding")
 
+	# A flow: the slice that queues a job, joined to the one that runs it on
+	# another thread.
+	trace.flow(7)
+	trace.begin("queue_job")
+	trace.end()
+	var runner := Thread.new()
+	runner.start(
+		func() -> void:
+			trace.flow(7)
+			ai.begin("run_job")
+			ai.end()
+	)
+	runner.wait_to_finish()
 	_portable(trace)
 	_trace_server()
 
@@ -146,9 +159,28 @@ func _run() -> void:
 	)
 	_check(ai.is_enabled(), "ai is recorded by a recording that names it")
 	_check(trace.is_enabled() == system_session, "game is not, unless a system session asks")
+	# The flow goes with the event that was left out, not on to the next.
+	trace.flow(8)
 	trace.instant("left_out")
 	ai.instant("kept")
+	trace.flow(8)
+	ai.instant("kept_too")
 	_check(trace.stop_recording() == OK, "and stops")
+
+	# A streamed recording is written as it runs: the file is there, and
+	# growing, before the stop.
+	var streamed := "user://streamed.perfetto-trace"
+	_check(trace.start_recording(streamed, 1024, [], true) == OK, "a streamed recording starts")
+	trace.instant("streamed")
+	OS.delay_msec(1500)
+	_check(FileAccess.get_file_as_bytes(streamed).size() > 0, "it is in the file before the stop")
+	trace.instant("streamed_late")
+	_check(trace.stop_recording() == OK, "and stops")
+	_check(
+		trace.start_recording("user://no/such/folder/x", 1024, [], true) == ERR_FILE_CANT_WRITE,
+		"a streamed recording to nowhere is refused"
+	)
+	_check(not trace.is_recording(), "and leaves nothing running")
 
 	# Left running: quitting writes it.
 	_check(trace.start_recording("user://quit.perfetto-trace", 1024) == OK, "a third starts")
@@ -185,6 +217,7 @@ func _portable(trace: Object) -> void:
 	portable.begin_on("dropped", "dropped", {}, 1)
 	portable.instant_on("dropped", "dropped")
 	portable.end_on("dropped", 1)
+	portable.flow(1)
 	_check(portable.scope("dropped") == null, "no library: no scope")
 	_check(portable.start_recording("user://x") == ERR_UNAVAILABLE, "no library: start")
 	_check(portable.stop_recording() == ERR_UNAVAILABLE, "no library: stop")

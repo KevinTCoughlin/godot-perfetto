@@ -318,6 +318,31 @@ That is the demo on a Pixel 10 (rows trimmed). It needs Python 3.9+ and
 `trace_processor_shell`, which `scripts/fetch_tools.sh` downloads for Linux
 x86_64; elsewhere pass `--trace-processor`.
 
+With the `Trace` autoload's own frame slices, `--frame frame` needs no
+marking in the game, and the worst frames list the outermost slices any thread
+began while each ran.
+
+#### As a check in CI
+
+A benchmark scene, a recording from the command line, and a failing exit when
+it got slower:
+
+```bash
+godot --headless --path . -- --perfetto-trace=user://bench.perfetto-trace  # the game quits itself
+scripts/summarize.py bench.perfetto-trace --frame frame \
+    --max-over 0 \                        # no frame over the budget
+    --baseline main.json --tolerance 20 \  # nothing 20% slower than main's run
+    --json bench.json                      # this run's numbers, the next baseline
+```
+
+`--baseline` compares the frame time (median and 99th percentile) and each
+slice's median with a `--json` file from an earlier run. Differences under
+0.05 ms and slices seen fewer than five times are left out as noise. Compare
+runs from the same machine: a CI runner's speed varies more than 20% from one
+job to the next, so a baseline kept in the repository will fail by chance.
+Record both sides in one job (the base commit, then the change) or use a
+generous tolerance.
+
 ## What an event costs
 
 Measured from GDScript calling the singleton on Godot 4.7.2, in nanoseconds

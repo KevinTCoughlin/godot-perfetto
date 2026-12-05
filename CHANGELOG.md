@@ -18,6 +18,10 @@ before 1.0 a minor version may change the API.
 - `PerfettoHitches`: a recording kept running that is saved when a frame runs
   over budget.
 - `configs/*.pbtxt` enable the `frames` and `log` categories.
+- `scripts/summarize.py --max-over N`, `--json OUT` and `--baseline JSON`: a
+  failing exit when frames run over budget or a run is slower than an earlier
+  one. The worst frames of the autoload's `frame` slices list the work inside
+  them.
 - `scripts/record_android.sh -x cpu|heap|power`: sampled call stacks, native
   allocations, and battery and power rails in the same trace.
 

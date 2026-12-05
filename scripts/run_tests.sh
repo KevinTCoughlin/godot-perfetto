@@ -86,6 +86,20 @@ echo "== a recording asked for on the command line"
 "$PYTHON" "$REPO_ROOT/tests/expect.py" "$TOOLS/trace_processor_shell" "$USER_DIR/launch.perfetto-trace" \
 	--only from_launch:ai
 
+echo "== what the Trace autoload adds by itself, and a hitch saved"
+"$GODOT_BIN" --headless --path "$REPO_ROOT" --script res://tests/automatic_game.gd 2>&1 | tee "$WORK/automatic.log"
+AUTOMATIC=(frame:frames physics_tick:frames counter:godot.fps counter:custom.test/answer)
+# Godot 4.4 has no Logger class to hear errors with.
+if grep -q "^automatic test: ok, errors traced" "$WORK/automatic.log"; then
+	AUTOMATIC+=(warning:log)
+else
+	grep -q "^automatic test: ok" "$WORK/automatic.log"
+fi
+"$PYTHON" "$REPO_ROOT/tests/expect.py" "$TOOLS/trace_processor_shell" "$USER_DIR/automatic.perfetto-trace" \
+	--has "${AUTOMATIC[@]}"
+"$PYTHON" "$REPO_ROOT/tests/expect.py" "$TOOLS/trace_processor_shell" "$USER_DIR/hitch.perfetto-trace" \
+	--has slow_work:game hitch:frames frame:frames
+
 echo "== scripts/summarize.py reads that trace"
 SUMMARY="$(TRACE_PROCESSOR="$TOOLS/trace_processor_shell" "$PYTHON" "$REPO_ROOT/scripts/summarize.py" \
 	"$USER_DIR/test.perfetto-trace" --frame frame --budget-ms 0.05)"

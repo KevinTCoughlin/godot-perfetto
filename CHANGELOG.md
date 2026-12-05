@@ -11,6 +11,13 @@ before 1.0 a minor version may change the API.
   as it runs, for sessions longer than a buffer.
 - `--perfetto-trace=PATH` on the game's command line records from before the
   first script runs.
+- With the plugin enabled, the `Trace` autoload adds frame slices
+  (`PerfettoFrames`), Godot's and the game's custom monitors, and errors and
+  warnings as instants (Godot 4.5+), each with a project setting. Render
+  times as counters are an option.
+- `PerfettoHitches`: a recording kept running that is saved when a frame runs
+  over budget.
+- `configs/*.pbtxt` enable the `frames` and `log` categories.
 
 ## 0.1.0
 

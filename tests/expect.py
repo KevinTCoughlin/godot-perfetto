@@ -6,7 +6,7 @@
 tests/run_tests.gd.
 
     expect.py TRACE_PROCESSOR_SHELL TRACE [--process NAME | --system | --only NAME:CATEGORY... |
-              --wrapped NAME:CATEGORY...]
+              --wrapped NAME:CATEGORY... | --has NAME:CATEGORY... counter:NAME...]
 
 Exit status 1, with what differed, unless the trace holds exactly the test's
 events: the slices and their nesting, the worker thread's slice on a thread of
@@ -71,8 +71,14 @@ select o.name as source, i.name as target
 from flow f join slice o on f.slice_out = o.id join slice i on f.slice_in = i.id
 order by o.ts;
 """
+# The Trace autoload marks frames and errors in categories of its own; which
+# of them a short test catches is a matter of timing.
 NAMES = """
-select s.name, s.category from slice s order by s.ts;
+select s.name, s.category from slice s where s.category not in ('frames', 'log') order by s.ts;
+"""
+HAS = """
+select distinct s.name || ':' || s.category as what from slice s
+union select distinct 'counter:' || ct.name from counter c join counter_track ct on c.track_id = ct.id;
 """
 AI = """
 select s.name, s.depth, coalesce(pt.name, 'thread') as track
@@ -101,6 +107,13 @@ def main() -> int:
         if not failures:
             print(summary)
         return 1 if failures else 0
+
+    if option == "--has":
+        # At least one of each of these: slices as name:category, counters
+        # as counter:name.
+        have = {row["what"] for row in query(shell, trace, HAS)}
+        check("missing from the trace", sorted(set(sys.argv[4:]) - have), [])
+        return finish(f"trace ok: has {', '.join(sys.argv[4:])}")
 
     if option == "--wrapped":
         # A recording that outran its ring buffer: the oldest events are gone,

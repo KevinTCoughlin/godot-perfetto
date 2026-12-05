@@ -15,6 +15,10 @@ data_sources {
     track_event_config {
       disabled_categories: "*"
       enabled_categories: "game"
+      # What the Trace autoload adds by itself: frame slices, and errors
+      # and warnings as instants.
+      enabled_categories: "frames"
+      enabled_categories: "log"
       # Add one line for each PerfettoTrace.category() to record:
       # enabled_categories: "ai"
     }

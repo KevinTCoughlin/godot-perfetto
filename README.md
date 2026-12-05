@@ -145,6 +145,27 @@ PerfettoTrace.begin("run_job")
 Any integer but zero is an id. Steps that share one are joined in order of
 time.
 
+### Without marking anything
+
+With the plugin enabled, the `Trace` autoload fills in what every trace wants
+before the game has marked a thing. Each part has a switch under Project
+Settings, **Perfetto Trace**:
+
+| Setting | Default | In the trace |
+|---|---|---|
+| `automatic/frame_slices` | on | A `frame` slice per process frame on a **Frames** track, a `draw` slice while the rendering server draws on a **Render** track, an instant per physics tick. Category `frames`. |
+| `automatic/monitors` | on | Godot's monitors as counters (next section), and the game's own `Performance.add_custom_monitor()` monitors as `custom.<name>`. |
+| `automatic/render_times` | off | The main viewport's render time on the CPU and the GPU and the frame's setup time, in milliseconds. Turns on the viewport's measurement, which has a small cost. |
+| `automatic/errors` | on | Every error and warning as an instant where it happened, with its message and source line. Category `log`. Godot 4.5 or newer. |
+| `hitches/enabled` | off | See [Catching hitches](#catching-hitches). |
+
+`scripts/summarize.py --frame frame` reads its frame times from those `frame`
+slices. A system trace records the two categories when its config enables
+them; `configs/*.pbtxt` do.
+
+`PerfettoFrames` is the node behind the first row, for a game that would
+rather add it itself and leave the plugin off.
+
 ### Godot's monitors as counters
 
 `PerfettoMonitors` (`addons/perfetto_trace/perfetto_monitors.gd`) is a node
@@ -203,6 +224,26 @@ when it quits. For startup, and for benchmark runs in CI:
 godot --path . -- --perfetto-trace=user://run.perfetto-trace
 # also: --perfetto-buffer-kb=65536 --perfetto-categories=game,ai --perfetto-streaming
 ```
+
+### Catching hitches
+
+The slow frame worth a trace is the one nobody was recording. With
+`hitches/enabled` on, the autoload keeps a recording running in a ring buffer
+and, when a frame runs over `hitches/budget_ms` (50 by default), saves it
+half a second later as `user://perfetto/hitch_<time>_<ms>ms.perfetto-trace`:
+the trace holds the seconds before the hitch and the moment after it. The
+newest `hitches/keep` (5) are kept. `hitches/buffer_kb` (8192) is how far back
+each reaches.
+
+```gdscript
+Trace.hitches.hitch_saved.connect(func(path, frame_ms): print("saved ", path))
+```
+
+Saving writes the whole buffer and is itself a slow frame, so the frames
+right after a save are not judged. While it runs it owns the game's one
+in-process recording: `start_recording()` and the editor's Perfetto tab are
+refused until `Trace.hitches.paused = true`. `PerfettoHitches` is the node,
+for a game that adds one itself.
 
 **From the editor, with no code in the game.** Enable the plugin and run the
 project: the Debugger panel has a **Perfetto** tab.
@@ -334,6 +375,13 @@ threads (and that one whose event is not recorded goes no further), a
 recording limited to one category, a streamed one (in its file before the
 stop), one left running when the game quits, one asked for on the command
 line, and that `scripts/summarize.py` reads the trace.
+
+A game that runs real frames checks what the autoload adds by itself (frame
+slices, physics ticks, a custom monitor, a warning as an instant on Godot 4.5
+or newer) and the hitch recorder: three slow frames saved with the slice that
+caused them, the oldest trace deleted, nothing saved from smooth frames, and
+the recording handed over while paused. The `draw` slices and the render
+times need a window and are not in the tests.
 
 It then plays the editor to a second game process: a recording started,
 stopped and collected over a debugger connection, first by raw messages and

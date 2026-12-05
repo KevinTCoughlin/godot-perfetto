@@ -119,6 +119,37 @@ jobs:
       - name: Run the tests
         run: GODOT="$RUNNER_TEMP/godot/Godot.app/Contents/MacOS/Godot" ./scripts/run_tests.sh
 
+  # Compiled and linked only: there is no iOS device or simulator run, and
+  # the library is not in the released zip. See "iOS" in the README.
+  ios:
+    name: iOS build (arm64, not run)
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Build
+        run: ./scripts/build.sh --target template_release --ios --werror
+
+      - name: Verify it is an arm64 iOS library exporting the entry point
+        run: |
+          set -euo pipefail
+          library="addons/perfetto_trace/bin/libperfetto_trace.ios.template_release.arm64.dylib"
+          [[ "$(lipo -archs "$library")" == "arm64" ]]
+          # LC_BUILD_VERSION platform 2 is iOS.
+          commands="$(otool -l "$library")"
+          build_version="$(grep -A4 LC_BUILD_VERSION <<<"$commands")"
+          grep -Eq 'platform (2|IOS)$' <<<"$build_version"
+          symbols="$(nm -gU "$library")"
+          grep -q ' _perfetto_trace_library_init$' <<<"$symbols"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: libperfetto_trace-ios-arm64-template_release
+          path: addons/perfetto_trace/bin/*.dylib
+          if-no-files-found: error
+
   android:
     name: Android build (${{ matrix.abi }}, ${{ matrix.target }})
     runs-on: ubuntu-24.04

@@ -395,6 +395,23 @@ On a `v*` tag the workflow also checks the tag against `plugin.cfg` and
 attaches the zip to a draft release, with that version's section of
 `CHANGELOG.md` as its notes.
 
+### iOS
+
+Experimental, and not in the released zip: `scripts/build.sh --ios` (on a Mac
+with Xcode) compiles and links an arm64 device library, and CI does so on
+every change, but nobody has loaded it on an iPhone. It records in-process
+only, as on Windows and macOS. To try it, build `template_debug` and
+`template_release` and add to the `[libraries]` section of
+`addons/perfetto_trace/perfetto_trace.gdextension`:
+
+```ini
+ios.debug.arm64 = "res://addons/perfetto_trace/bin/libperfetto_trace.ios.template_debug.arm64.dylib"
+ios.release.arm64 = "res://addons/perfetto_trace/bin/libperfetto_trace.ios.template_release.arm64.dylib"
+```
+
+Until someone has, use the `Trace` autoload on iOS: with no library its calls
+do nothing.
+
 ## Demo
 
 `demo/demo.tscn` bounces a few hundred squares and traces each part of its
@@ -492,7 +509,7 @@ build on a device or emulator, Linux arm64.
 ## Limits
 
 - No Asset Library entry.
-- No iOS or web build.
+- No web build, and iOS is a build nobody has run (see [iOS](#ios)).
 - Windows and macOS have no system tracing service to offer events to:
   `start_recording()` is the way to a trace there.
 - The system backend needs a tracing service to talk to. Android runs one by

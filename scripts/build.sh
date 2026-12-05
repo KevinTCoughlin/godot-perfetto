@@ -18,6 +18,7 @@ REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 TARGET="template_release"
 JOBS="$(nproc 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || echo 4)"
 ANDROID_ABI=""
+IOS=0
 GODOT_CPP_PATH=""
 SDK_PATH=""
 WERROR=0
@@ -30,6 +31,8 @@ Usage: scripts/build.sh [options]
 Options:
   -t, --target TARGET   template_release (default), template_debug or editor.
       --android [ABI]   Cross-build for Android: arm64-v8a (default) or x86_64.
+      --ios             Cross-build for iOS devices (arm64), on a Mac with Xcode.
+                        Experimental: see "iOS" in the README.
   -j, --jobs N          Parallel compile jobs (default: nproc).
       --godot-cpp PATH  Use a local godot-cpp checkout.
       --sdk PATH        Use perfetto.h and perfetto.cc from PATH instead of
@@ -47,6 +50,7 @@ while [[ $# -gt 0 ]]; do
 		-t|--target) TARGET="$2"; shift 2 ;;
 		--android)
 			if [[ $# -gt 1 && "$2" != -* ]]; then ANDROID_ABI="$2"; shift 2; else ANDROID_ABI="arm64-v8a"; shift; fi ;;
+		--ios) IOS=1; shift ;;
 		-j|--jobs) JOBS="$2"; shift 2 ;;
 		--godot-cpp) GODOT_CPP_PATH="$2"; shift 2 ;;
 		--sdk) SDK_PATH="$2"; shift 2 ;;
@@ -88,7 +92,20 @@ case "$HOST" in
 		fi
 		;;
 esac
-if [[ "$HOST" == "Darwin" && -z "$ANDROID_ABI" ]]; then
+if [[ "$IOS" -eq 1 ]]; then
+	if [[ "$HOST" != "Darwin" ]]; then
+		echo "--ios needs a Mac with Xcode." >&2
+		exit 2
+	fi
+	BUILD_DIR="$BUILD_DIR-ios"
+	# Godot 4's own floor on iOS.
+	CONFIGURE_ARGS+=(-DCMAKE_SYSTEM_NAME=iOS -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_OSX_DEPLOYMENT_TARGET=12.0)
+	# godot-cpp 4.4 looks Cocoa up for every Apple build and stops when the
+	# iOS SDK has none; it links it on macOS only.
+	CONFIGURE_ARGS+=(-DCOCOA_LIBRARY=unused-on-ios)
+	# By path: with Ninja the SDK's bare name reaches the compiler as it is.
+	CONFIGURE_ARGS+=(-DCMAKE_OSX_SYSROOT="$(xcrun --sdk iphoneos --show-sdk-path)")
+elif [[ "$HOST" == "Darwin" && -z "$ANDROID_ABI" ]]; then
 	# One library for both Mac architectures.
 	CONFIGURE_ARGS+=("-DCMAKE_OSX_ARCHITECTURES=arm64;x86_64" -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0)
 fi

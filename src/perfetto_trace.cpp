@@ -23,6 +23,7 @@
 #include <sys/stat.h>
 #ifdef _WIN32
 #include <io.h>
+#include <share.h>
 #else
 #include <unistd.h>
 #endif
@@ -464,11 +465,14 @@ Error PerfettoTrace::start_session(const String &p_path, int64_t p_buffer_kb, co
 	// descriptor, not a Godot path.
 	int fd = -1;
 	if (p_streaming) {
-		const CharString os_path = ProjectSettings::get_singleton()->globalize_path(p_path).utf8();
+		const String os_path = ProjectSettings::get_singleton()->globalize_path(p_path);
 #ifdef _WIN32
-		fd = _open(os_path.get_data(), _O_WRONLY | _O_CREAT | _O_TRUNC | _O_BINARY, _S_IREAD | _S_IWRITE);
+		// Wide, for a user folder with letters outside the code page.
+		if (_wsopen_s(&fd, os_path.wide_string().get_data(), _O_WRONLY | _O_CREAT | _O_TRUNC | _O_BINARY, _SH_DENYWR, _S_IREAD | _S_IWRITE) != 0) {
+			fd = -1;
+		}
 #else
-		fd = open(os_path.get_data(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644); // NOLINT(cppcoreguidelines-pro-type-vararg)
+		fd = open(os_path.utf8().get_data(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644); // NOLINT(cppcoreguidelines-pro-type-vararg)
 #endif
 		ERR_FAIL_COND_V_MSG(fd < 0, ERR_FILE_CANT_WRITE, vformat("PerfettoTrace: could not open %s to write the trace to.", p_path));
 	}

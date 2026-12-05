@@ -119,12 +119,21 @@ func category(name_of_category: String) -> RefCounted:
 	return NoCategory.new(name_of_category)
 
 
-## ERR_UNAVAILABLE where there is no library.
-func start_recording(path: String, buffer_kb := 16384, categories := PackedStringArray()) -> Error:
-	return _trace.start_recording(path, buffer_kb, categories) if _trace else ERR_UNAVAILABLE
+## The next slice or instant this thread begins is a step of flow `id`.
+func flow(id: int) -> void:
+	if _trace != null:
+		_trace.flow(id)
 
 
 ## ERR_UNAVAILABLE where there is no library.
+func start_recording(
+	path: String, buffer_kb := 16384, categories := PackedStringArray(), streaming := false
+) -> Error:
+	if _trace == null:
+		return ERR_UNAVAILABLE
+	return _trace.start_recording(path, buffer_kb, categories, streaming)
+
+
 func stop_recording() -> Error:
 	return _trace.stop_recording() if _trace else ERR_UNAVAILABLE
 

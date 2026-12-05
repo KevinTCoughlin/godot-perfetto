@@ -127,6 +127,24 @@ and a system trace takes it with `scripts/record_android.sh -g ai`, or
 enable `game` only). A named category's events
 cost about what `game`'s do (see the table below).
 
+### Flows
+
+A flow joins slices with arrows: the one that queued a job to the one that ran
+it, on whatever thread or track each is.
+
+```gdscript
+PerfettoTrace.flow(job_id)  # the next slice or instant here is a step of it
+PerfettoTrace.begin("queue_job")
+PerfettoTrace.end()
+
+# on the worker thread
+PerfettoTrace.flow(job_id)
+PerfettoTrace.begin("run_job")
+```
+
+Any integer but zero is an id. Steps that share one are joined in order of
+time.
+
 ### Godot's monitors as counters
 
 `PerfettoMonitors` (`addons/perfetto_trace/perfetto_monitors.gd`) is a node
@@ -171,6 +189,20 @@ its most recent events. Give it room for more than a second of them: event
 names are written again once a second, and a buffer that turns over faster
 than that holds events no viewer can name. This trace holds the game's events
 only.
+
+For a session too long for any buffer, pass `true` as a fourth argument,
+`streaming`: the buffer is written to the file every second, the trace holds
+everything, and what was written survives a crash.
+
+**From the command line, from the first frame.** A game started with
+`--perfetto-trace=` after the `--` that separates its arguments from the
+engine's is recording before its first script runs, and the trace is written
+when it quits. For startup, and for benchmark runs in CI:
+
+```bash
+godot --path . -- --perfetto-trace=user://run.perfetto-trace
+# also: --perfetto-buffer-kb=65536 --perfetto-categories=game,ai --perfetto-streaming
+```
 
 **From the editor, with no code in the game.** Enable the plugin and run the
 project: the Debugger panel has a **Perfetto** tab.
@@ -297,9 +329,11 @@ Perfetto's `trace_processor_shell`: slice names and nesting, a worker
 thread's slice on its own thread, argument types, counter samples, scopes
 ended by a return, named-track slices closed from another thread, a monitor
 sample, a named category, the `Trace` autoload (that it has every method the
-library binds, and that all of them are harmless with no library). It also checks a recording limited to one category
-and one left running when the game quits, and that `scripts/summarize.py`
-reads the trace.
+library binds, and that all of them are harmless with no library). It also checks a flow between two
+threads (and that one whose event is not recorded goes no further), a
+recording limited to one category, a streamed one (in its file before the
+stop), one left running when the game quits, one asked for on the command
+line, and that `scripts/summarize.py` reads the trace.
 
 It then plays the editor to a second game process: a recording started,
 stopped and collected over a debugger connection, first by raw messages and

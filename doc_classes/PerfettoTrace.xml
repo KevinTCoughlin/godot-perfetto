@@ -67,6 +67,21 @@
 				Closes the innermost open slice of the track [param track] with that [param id].
 			</description>
 		</method>
+		<method name="flow">
+			<return type="void" />
+			<param index="0" name="id" type="int" />
+			<description>
+				Makes the next slice or instant the calling thread begins, in any category, a step of flow [param id]. A trace viewer joins the steps of one flow with arrows in order of time, so a job can be followed from the slice that queued it to the slice that ran it on another thread:
+				[codeblock]
+				PerfettoTrace.flow(job.id)
+				PerfettoTrace.begin("queue_job")
+				# ... and on the worker thread:
+				PerfettoTrace.flow(job.id)
+				PerfettoTrace.begin("run_job")
+				[/codeblock]
+				Any integer but zero is an id; steps share a flow when they share it. If that next event is not recorded, the flow is dropped with it.
+			</description>
+		</method>
 		<method name="get_sdk_version" qualifiers="const">
 			<return type="String" />
 			<description>
@@ -123,10 +138,13 @@
 			<param index="0" name="path" type="String" />
 			<param index="1" name="buffer_kb" type="int" default="16384" />
 			<param index="2" name="categories" type="PackedStringArray" default="PackedStringArray()" />
+			<param index="3" name="streaming" type="bool" default="false" />
 			<description>
 				Starts an in-process recording into a ring buffer of [param buffer_kb] KiB (64 to 1048576), to be written to [param path] by [method stop_recording], or when the game quits. [code]user://[/code] paths work. A recording longer than the buffer keeps its most recent events. Give the buffer room for more than a second of events: event names are written again once a second, and events older than the oldest copy of the names left in the buffer cannot be read.
 				It records every category, or only those named in [param categories] ([code]game[/code] is [PerfettoTrace]'s own).
-				Returns [constant ERR_ALREADY_IN_USE] if one is running and [constant ERR_INVALID_PARAMETER] for an empty path or a buffer size out of range.
+				With [param streaming] the buffer is written to the file every second instead of being kept as a ring, so the trace holds the whole session however long it runs, and what was written survives a crash. The file grows for as long as the recording does.
+				A game started with [code]--perfetto-trace=PATH[/code] after the [code]--[/code] that separates its own arguments from the engine's is recording before its first script runs. [code]--perfetto-buffer-kb=N[/code], [code]--perfetto-categories=A,B[/code] and [code]--perfetto-streaming[/code] are this method's other arguments.
+				Returns [constant ERR_ALREADY_IN_USE] if one is running, [constant ERR_INVALID_PARAMETER] for an empty path or a buffer size out of range, and [constant ERR_FILE_CANT_WRITE] if a streamed recording's file cannot be opened.
 			</description>
 		</method>
 		<method name="stop_recording">

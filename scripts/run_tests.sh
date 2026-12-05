@@ -72,10 +72,19 @@ run_game
 "$PYTHON" "$REPO_ROOT/tests/expect.py" "$TOOLS/trace_processor_shell" "$USER_DIR/test.perfetto-trace" \
 	--process "Godot Perfetto Demo"
 "$PYTHON" "$REPO_ROOT/tests/expect.py" "$TOOLS/trace_processor_shell" "$USER_DIR/second.perfetto-trace" \
-	--only kept:ai
+	--only kept:ai kept_too:ai
+# Streamed: written to its file as it ran.
+"$PYTHON" "$REPO_ROOT/tests/expect.py" "$TOOLS/trace_processor_shell" "$USER_DIR/streamed.perfetto-trace" \
+	--only streamed:game streamed_late:game
 # Never stopped: written when the game quit.
 "$PYTHON" "$REPO_ROOT/tests/expect.py" "$TOOLS/trace_processor_shell" "$USER_DIR/quit.perfetto-trace" \
 	--only recorded_at_quit:game
+
+echo "== a recording asked for on the command line"
+"$GODOT_BIN" --headless --path "$REPO_ROOT" --script res://tests/launch_game.gd -- \
+	--perfetto-trace=user://launch.perfetto-trace --perfetto-buffer-kb=512 --perfetto-categories=ai --perfetto-streaming
+"$PYTHON" "$REPO_ROOT/tests/expect.py" "$TOOLS/trace_processor_shell" "$USER_DIR/launch.perfetto-trace" \
+	--only from_launch:ai
 
 echo "== scripts/summarize.py reads that trace"
 SUMMARY="$(TRACE_PROCESSOR="$TOOLS/trace_processor_shell" "$PYTHON" "$REPO_ROOT/scripts/summarize.py" \

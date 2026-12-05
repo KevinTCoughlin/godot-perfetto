@@ -66,6 +66,11 @@ def query(shell: str, trace: str, sql: str) -> list[dict[str, str]]:
 WRAPPED = """
 select coalesce(sum(value), 0) as chunks from stats where name = 'traced_buf_chunks_overwritten';
 """
+FLOWS = """
+select o.name as source, i.name as target
+from flow f join slice o on f.slice_out = o.id join slice i on f.slice_in = i.id
+order by o.ts;
+"""
 NAMES = """
 select s.name, s.category from slice s order by s.ts;
 """
@@ -110,6 +115,7 @@ def main() -> int:
         # these slices, as name:category.
         names = [f"{s['name']}:{s['category']}" for s in query(shell, trace, NAMES)]
         check("the slices in the trace", names, sys.argv[4:])
+        check("no flows", query(shell, trace, FLOWS), [])
         return finish(f"trace ok: only {', '.join(names)}")
 
     slices = query(shell, trace, SLICES)
@@ -122,13 +128,13 @@ def main() -> int:
         [("frame", 0, 1), ("physics", 1, 1)] * 3
         + [("checkpoint", 0, 1), ("worker_job", 0, 0)]
         + [("scoped", 0, 1), ("scoped", 0, 1), ("scoped_inner", 1, 1), ("closed_early", 0, 1)]
-        + [("portable", 0, 1)]
-        + ([("left_out", 0, 1), ("recorded_at_quit", 0, 1)] if system else []),
+        + [("queue_job", 0, 1), ("portable", 0, 1)]
+        + ([("left_out", 0, 1), ("streamed", 0, 1), ("streamed_late", 0, 1), ("recorded_at_quit", 0, 1)] if system else []),
     )
     check(
         "every slice but the instants has a duration",
         [s["name"] for s in slices if s["timed"] == "0"],
-        ["checkpoint"] + (["left_out", "recorded_at_quit"] if system else []),
+        ["checkpoint"] + (["left_out", "streamed", "streamed_late", "recorded_at_quit"] if system else []),
     )
 
     tracks = query(shell, trace, TRACK_SLICES)
@@ -172,7 +178,16 @@ def main() -> int:
         "the ai category's slices (name, depth, track)",
         [(s["name"], int(s["depth"]), s["track"]) for s in query(shell, trace, AI)],
         [("plan", 0, "thread"), ("replan", 1, "thread"), ("scoped", 0, "thread"), ("request", 0, "pathfinding")]
-        + ([("kept", 0, "thread")] if system else []),
+        + [("run_job", 0, "thread")]
+        + ([("kept", 0, "thread"), ("kept_too", 0, "thread")] if system else []),
+    )
+
+    # In a system session the second recording's left-out event is recorded
+    # too, and its flow with it.
+    check(
+        "flows (from, to)",
+        [(f["source"], f["target"]) for f in query(shell, trace, FLOWS)],
+        [("queue_job", "run_job")] + ([("left_out", "kept_too")] if system else []),
     )
 
     counters = query(shell, trace, COUNTERS)

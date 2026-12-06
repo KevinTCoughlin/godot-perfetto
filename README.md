@@ -328,11 +328,14 @@ A benchmark scene, a recording from the command line, and a failing exit when
 it got slower:
 
 ```bash
-godot --headless --path . -- --perfetto-trace=user://bench.perfetto-trace  # the game quits itself
+# The game quits itself. An absolute path puts the trace here, not in user://.
+godot --headless --path . -- --perfetto-trace="$PWD/bench.perfetto-trace"
+# Fails on any frame over the budget, or on anything 20% slower than main's
+# run; bench.json is this run's numbers, the next baseline.
 scripts/summarize.py bench.perfetto-trace --frame frame \
-    --max-over 0 \                        # no frame over the budget
-    --baseline main.json --tolerance 20 \  # nothing 20% slower than main's run
-    --json bench.json                      # this run's numbers, the next baseline
+    --max-over 0 \
+    --baseline main.json --tolerance 20 \
+    --json bench.json
 ```
 
 `--baseline` compares the frame time (median and 99th percentile) and each

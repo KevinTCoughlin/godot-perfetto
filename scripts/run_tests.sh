@@ -64,6 +64,25 @@ run_game() {
 	fi
 }
 
+echo "== scripts/record_android.sh builds its config (against a stand-in adb)"
+# /bin/bash: on macOS that is bash 3.2, the one a Mac user's shell runs it with.
+record_android() {
+	ADB="$REPO_ROOT/tests/fake_adb.sh" FAKE_ADB_CONFIG="$WORK/android.pbtxt" \
+		/bin/bash "$REPO_ROOT/scripts/record_android.sh" -o "$WORK/android.perfetto-trace" "$@" >"$WORK/android.log" 2>&1
+}
+record_android -t 2 || { cat "$WORK/android.log" >&2; exit 1; }
+grep -q 'enabled_categories: "game"' "$WORK/android.pbtxt"
+grep -q '^duration_ms: 2000$' "$WORK/android.pbtxt"
+grep -q '^fake trace$' "$WORK/android.perfetto-trace"
+record_android -g ai -x power -x cpu -p com.example.game || { cat "$WORK/android.log" >&2; exit 1; }
+grep -q 'enabled_categories: "ai"' "$WORK/android.pbtxt"
+grep -q 'name: "android.power"' "$WORK/android.pbtxt"
+grep -q 'target_cmdline: "com.example.game"' "$WORK/android.pbtxt"
+if record_android -x cpu -x heap -p com.example.game; then
+	echo "record_android.sh took -x cpu with -x heap" >&2
+	exit 1
+fi
+
 # The first headless run imports assets; it exits before any script runs.
 "$GODOT_BIN" --headless --path "$REPO_ROOT" --import >/dev/null 2>&1 || true
 

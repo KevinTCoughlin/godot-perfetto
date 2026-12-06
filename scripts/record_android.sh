@@ -52,7 +52,9 @@ if [[ -n "$SECONDS_TO_RECORD" ]]; then
 	TEXT="$(printf '%s\n' "$TEXT" | grep -v '^duration_ms:')"$'\n'"duration_ms: $((SECONDS_TO_RECORD * 1000))"
 fi
 
-for category in "${CATEGORIES[@]}"; do
+# The ${a[@]+...} forms: macOS ships bash 3.2, where `set -u` calls an
+# empty array unbound.
+for category in ${CATEGORIES[@]+"${CATEGORIES[@]}"}; do
 	if [[ ! "$category" =~ ^[A-Za-z0-9_.:-]+$ ]]; then
 		echo "Not a category name: $category" >&2
 		exit 2
@@ -70,11 +72,11 @@ if [[ -n "$PACKAGE" && ! "$PACKAGE" =~ ^[A-Za-z0-9_.]+$ ]]; then
 	echo "Not a package name: $PACKAGE" >&2
 	exit 2
 fi
-if [[ " ${EXTRAS[*]} " == *" cpu "* && " ${EXTRAS[*]} " == *" heap "* ]]; then
+if [[ " ${EXTRAS[*]-} " == *" cpu "* && " ${EXTRAS[*]-} " == *" heap "* ]]; then
 	echo "-x cpu and -x heap go in separate recordings: together, the CPU samples lose their call stacks." >&2
 	exit 2
 fi
-for extra in "${EXTRAS[@]}"; do
+for extra in ${EXTRAS[@]+"${EXTRAS[@]}"}; do
 	fragment="$REPO_ROOT/configs/extras/$extra.pbtxt"
 	if [[ ! "$extra" =~ ^[a-z]+$ || ! -f "$fragment" ]]; then
 		echo "No such extra: $extra (there are: $(cd "$REPO_ROOT/configs/extras" && ls | sed 's/\.pbtxt$//' | tr '\n' ' '))" >&2

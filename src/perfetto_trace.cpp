@@ -437,13 +437,15 @@ void PerfettoTrace::start_from_command_line() {
 	int64_t buffer_kb = DEFAULT_BUFFER_KB;
 	PackedStringArray categories;
 	bool as_stream = false;
+	// Everything after the first `=` is the value: a path may hold one too.
+	const auto value = [](const String &p_argument) { return p_argument.substr(p_argument.find("=") + 1); };
 	for (const String &argument : OS::get_singleton()->get_cmdline_user_args()) {
 		if (argument.begins_with("--perfetto-trace=")) {
-			path = argument.get_slice("=", 1);
+			path = value(argument);
 		} else if (argument.begins_with("--perfetto-buffer-kb=")) {
-			buffer_kb = argument.get_slice("=", 1).to_int();
+			buffer_kb = value(argument).to_int();
 		} else if (argument.begins_with("--perfetto-categories=")) {
-			categories = argument.get_slice("=", 1).split(",", false);
+			categories = value(argument).split(",", false);
 		} else if (argument == "--perfetto-streaming") {
 			as_stream = true;
 		}

@@ -100,9 +100,10 @@ run_game
 	--only recorded_at_quit:game
 
 echo "== a recording asked for on the command line"
+# An `=` in the path is the path's own.
 "$GODOT_BIN" --headless --path "$REPO_ROOT" --script res://tests/launch_game.gd -- \
-	--perfetto-trace=user://launch.perfetto-trace --perfetto-buffer-kb=512 --perfetto-categories=ai --perfetto-streaming
-"$PYTHON" "$REPO_ROOT/tests/expect.py" "$TOOLS/trace_processor_shell" "$USER_DIR/launch.perfetto-trace" \
+	--perfetto-trace=user://launch=1.perfetto-trace --perfetto-buffer-kb=512 --perfetto-categories=ai --perfetto-streaming
+"$PYTHON" "$REPO_ROOT/tests/expect.py" "$TOOLS/trace_processor_shell" "$USER_DIR/launch=1.perfetto-trace" \
 	--only from_launch:ai
 
 echo "== what the Trace autoload adds by itself, and a hitch saved"

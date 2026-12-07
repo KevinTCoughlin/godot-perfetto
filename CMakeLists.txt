@@ -6,7 +6,7 @@ cmake_minimum_required(VERSION 3.22)
 
 project(
     perfetto_trace
-    VERSION 0.1.0
+    VERSION 0.2.0
     DESCRIPTION "Godot 4 GDExtension: game-side Perfetto tracing"
     HOMEPAGE_URL "https://github.com/KevinTCoughlin/godot-perfetto"
     LANGUAGES CXX

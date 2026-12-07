@@ -25,7 +25,8 @@ frame slow" can be read off one screen at [ui.perfetto.dev](https://ui.perfetto.
 **Status: early.** It works on Android (arm64, x86_64), Linux, Windows and
 macOS, and is tested as described under [Testing](#testing). Android and
 Linux can put the game's events in a system trace; Windows and macOS record
-in-process to a file. iOS and the web have no build.
+in-process to a file. The release has no iOS or web library: iOS builds in
+CI but has not been run on a device.
 
 ## How this differs from Godot's own Perfetto support
 

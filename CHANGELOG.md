@@ -3,7 +3,7 @@
 Notable changes, newest first. Versions follow [semantic versioning](https://semver.org);
 before 1.0 a minor version may change the API.
 
-## Unreleased
+## 0.2.0
 
 - `PerfettoTrace.flow(id)`: arrows that join slices across threads and
   tracks.

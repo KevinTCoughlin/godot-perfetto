@@ -1,0 +1,20 @@
+# SPDX-FileCopyrightText: 2026 Kevin Coughlin
+#
+# SPDX-License-Identifier: MIT
+
+# Only the workflows' actions are tracked. The Perfetto SDK and godot-cpp are
+# fetched by CMake at pinned versions and move by hand with the engine.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: "/"
+    schedule:
+      interval: weekly
+    # A release has a week to be found broken or malicious before it is proposed.
+    cooldown:
+      default-days: 7
+    commit-message:
+      prefix: "ci"
+    groups:
+      actions:
+        patterns: ["*"]

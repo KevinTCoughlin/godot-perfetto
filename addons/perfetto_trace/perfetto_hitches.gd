@@ -114,7 +114,14 @@ func _save() -> void:
 	if _trace.stop_recording() != OK:
 		return
 	var stamp := Time.get_datetime_string_from_system().replace(":", "-").replace("T", "_")
-	var path := folder.path_join("hitch_%s_%dms.perfetto-trace" % [stamp, int(worst)])
+	var base := "hitch_%s_%dms" % [stamp, int(worst)]
+	var path := folder.path_join(base + ".perfetto-trace")
+	# Hitches less than a second apart can share a name; renaming over the first
+	# would lose it (and fails outright on Windows). `_2` sorts after it.
+	var taken := 1
+	while FileAccess.file_exists(path):
+		taken += 1
+		path = folder.path_join("%s_%d.perfetto-trace" % [base, taken])
 	if DirAccess.rename_absolute(_pending_path(), path) != OK:
 		return
 	_prune()

@@ -93,6 +93,23 @@ func _run() -> void:
 	_check(not FileAccess.file_exists(_saved[0]), "the oldest was deleted")
 	DirAccess.copy_absolute(with_slow_work, ProjectSettings.globalize_path(HITCH_PATH))
 
+	# Two hitches as long as each other, saved within one second, are two
+	# traces: the second does not take the first's name.
+	var before_pair := _saved.size()
+	for hitch in 2:
+		var before := _saved.size()
+		# Past the frames a fresh recording does not judge.
+		for frame in PerfettoHitches.SETTLE_FRAMES + 1:
+			await process_frame
+		OS.delay_msec(250)
+		await _frames_until(func() -> bool: return _saved.size() > before)
+	if _check(_saved.size() == before_pair + 2, "both quick hitches were saved"):
+		var first := _saved[before_pair]
+		var second := _saved[before_pair + 1]
+		_check(first != second, "each has its own name: %s" % first)
+		_check(FileAccess.file_exists(first), "the first is still there")
+		_check(FileAccess.file_exists(second), "and so is the second")
+
 	hitches.paused = true
 	_check(not hitches.is_recording(), "paused, it gives the recording up")
 	_check(trace.start_recording("user://x.perfetto-trace", 64) == OK, "to the game")

@@ -3,6 +3,12 @@
 Notable changes, newest first. Versions follow [semantic versioning](https://semver.org);
 before 1.0 a minor version may change the API.
 
+## Unreleased
+
+- A ring buffer that turned over within a second came back with no events
+  at all: event names were only written again once a second. The period now
+  shortens with the buffer size.
+
 ## 0.2.0
 
 - `PerfettoTrace.flow(id)`: arrows that join slices across threads and

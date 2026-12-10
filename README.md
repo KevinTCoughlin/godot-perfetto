@@ -224,10 +224,12 @@ PerfettoTrace.stop_recording()
 ```
 
 The buffer is a ring (16 MiB unless you say otherwise): a long session keeps
-its most recent events. Give it room for more than a second of them: event
-names are written again once a second, and a buffer that turns over faster
-than that holds events no viewer can name. This trace holds the game's events
-only.
+its most recent events. Event names are written again on a period that
+shortens with the buffer (a second at 8 MiB and up, an eighth of a second at
+1 MiB, 10 ms at the smallest), so the buffer must hold more than that period's
+events: one that turns over faster keeps events no viewer can name, and the
+viewer drops them. At 100,000 events a second, 1 MiB is enough. This trace
+holds the game's events only.
 
 For a session too long for any buffer, pass `true` as a fourth argument,
 `streaming`: the buffer is written to the file every second, the trace holds

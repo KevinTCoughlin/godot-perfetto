@@ -28,6 +28,7 @@
 #include <unistd.h>
 #endif
 
+#include <algorithm>
 #include <cstring>
 #include <memory>
 #include <string>
@@ -45,8 +46,19 @@ constexpr int64_t MIN_BUFFER_KB = 64;
 constexpr int64_t MAX_BUFFER_KB = 1024 * 1024;
 constexpr int64_t DEFAULT_BUFFER_KB = 16384;
 constexpr int64_t DEBUGGER_CHUNK_BYTES = 256 * 1024;
-constexpr uint32_t INCREMENTAL_STATE_PERIOD_MS = 1000;
+// How often each thread writes its event names and track descriptions again;
+// see incremental_state_period_ms().
+constexpr int64_t MAX_INCREMENTAL_STATE_PERIOD_MS = 1000;
+constexpr int64_t MIN_INCREMENTAL_STATE_PERIOD_MS = 10;
 constexpr uint32_t STREAMING_WRITE_PERIOD_MS = 1000;
+
+// The descriptions must be written again before the ring buffer wraps, or a
+// reader drops every event the thread recorded since: a 1 MiB buffer at 100k
+// events a second wrapped in about 0.25 s, so a 1 s period left traces empty.
+// An eighth of a millisecond per KiB keeps up with about 8 MB/s of events.
+uint32_t incremental_state_period_ms(int64_t p_buffer_kb) {
+	return static_cast<uint32_t>(std::clamp<int64_t>(p_buffer_kb / 8, MIN_INCREMENTAL_STATE_PERIOD_MS, MAX_INCREMENTAL_STATE_PERIOD_MS));
+}
 
 #if defined(__ANDROID__) || defined(__linux__)
 constexpr bool SYSTEM_BACKEND = true;
@@ -488,7 +500,7 @@ Error PerfettoTrace::start_session(const String &p_path, int64_t p_buffer_kb, co
 	// A ring buffer overwrites its oldest data, which is where each thread
 	// first wrote its event names and track descriptions. Without those the
 	// newer events cannot be read, so have them written again regularly.
-	config.mutable_incremental_state_config()->set_clear_period_ms(INCREMENTAL_STATE_PERIOD_MS);
+	config.mutable_incremental_state_config()->set_clear_period_ms(incremental_state_period_ms(p_buffer_kb));
 	auto *source = config.add_data_sources()->mutable_config();
 	source->set_name("track_event");
 	perfetto::protos::gen::TrackEventConfig track_events;

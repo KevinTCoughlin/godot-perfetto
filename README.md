@@ -396,7 +396,7 @@ The `Package` workflow does the same for every library the addon names (Linux
 and Windows on x86_64 and arm64, Android arm64 and x86_64, macOS universal),
 then tries the zip the way a download is used: `scripts/smoke_zip.sh ZIP`
 unpacks it into a new, empty project with the plugin enabled, opens that in a
-headless editor and records a trace from a script, on Godot 4.4.1 and 4.7.2.
+headless editor and records a trace from a script, on Godot 4.4.1, 4.7.2 and 4.8.
 On a `v*` tag the workflow also checks the tag against `plugin.cfg` and
 attaches the zip to a draft release, with that version's section of
 `CHANGELOG.md` as its notes.
@@ -458,8 +458,8 @@ origin, one file, stops after serving it).
 2. Through a private `traced`, recorded by the `perfetto` command line: the
    path a system trace takes.
 
-CI runs both on Linux (Godot 4.4.1 and 4.7.2) and the first on Windows and
-macOS (4.7.2): the second needs Perfetto's Linux tracing service. Nobody has
+CI runs both on Linux (Godot 4.4.1, 4.7.2 and 4.8) and the first on Windows and
+macOS (4.8): the second needs Perfetto's Linux tracing service. Nobody has
 used the Windows or macOS library outside CI.
 
 By hand, on a Pixel 10 (Android 17, stock Godot 4.7.2 template): a system

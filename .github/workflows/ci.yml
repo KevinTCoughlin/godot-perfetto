@@ -60,7 +60,7 @@ jobs:
         run: |
           set -euo pipefail
           # Oldest first: an editor does not read a newer one's import cache.
-          for version in 4.4.1 4.7.2; do
+          for version in 4.4.1 4.7.2 4.8; do
             echo "::group::Godot $version"
             ./scripts/install_godot.sh "$version" "/tmp/godot-$version" x86_64
             rm -rf .godot
@@ -93,10 +93,10 @@ jobs:
           # shellcheck disable=SC2016 # $env:RUNNER_TEMP is expanded by PowerShell, not bash
           pwsh -NoProfile -Command 'Expand-Archive -LiteralPath godot.zip -DestinationPath "$env:RUNNER_TEMP/godot"'
         env:
-          GODOT_VERSION: 4.7.2
+          GODOT_VERSION: 4.8
 
       - name: Run the tests
-        run: GODOT="$RUNNER_TEMP/godot/Godot_v4.7.2-stable_win64_console.exe" ./scripts/run_tests.sh
+        run: GODOT="$RUNNER_TEMP/godot/Godot_v4.8-stable_win64_console.exe" ./scripts/run_tests.sh
 
   macos:
     name: macOS build and tests
@@ -112,11 +112,13 @@ jobs:
       - name: Install Godot
         run: |
           set -euo pipefail
+          # 4.8 publishes arm64 and x86_64 editors, not a universal zip.
+          # macos-15 is arm64.
           curl --fail --location --silent --show-error --retry 3 -o godot.zip \
-            "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable/Godot_v${GODOT_VERSION}-stable_macos.universal.zip"
+            "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable/Godot_v${GODOT_VERSION}-stable_macos.arm64.zip"
           unzip -q godot.zip -d "$RUNNER_TEMP/godot"
         env:
-          GODOT_VERSION: 4.7.2
+          GODOT_VERSION: 4.8
 
       - name: Run the tests
         run: GODOT="$RUNNER_TEMP/godot/Godot.app/Contents/MacOS/Godot" ./scripts/run_tests.sh

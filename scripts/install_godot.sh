@@ -7,7 +7,7 @@
 #
 #   scripts/install_godot.sh RELEASE DEST ARCH
 #
-# RELEASE is a Godot version or a GitHub release tag: 4.7.2, 4.7.2-stable or
+# RELEASE is a Godot version or a GitHub release tag: 4.8, 4.8-stable or
 # 4.8-beta2. A bare version is a stable release. Stable tags are published on
 # godotengine/godot. Pre-releases (beta, rc, dev) are published on
 # godotengine/godot-builds and are not on godotengine/godot.
@@ -17,7 +17,7 @@ set -euo pipefail
 
 usage() {
 	echo "Usage: scripts/install_godot.sh RELEASE DEST ARCH" >&2
-	echo "  RELEASE  Version or GitHub tag, e.g. 4.7.2 or 4.8-beta2" >&2
+	echo "  RELEASE  Version or GitHub tag, e.g. 4.8 or 4.8-beta2" >&2
 	echo "  DEST     Output path for the editor binary" >&2
 	echo "  ARCH     x86_64 or arm64" >&2
 }
@@ -39,7 +39,7 @@ case "$ARCH" in
 		;;
 esac
 
-# A bare "4.7.2" is the stable release. Pre-release tags already carry their
+# A bare "4.8" is the stable release. Pre-release tags already carry their
 # channel, as in "4.8-beta2".
 case "$RELEASE" in
 	*-stable | *-beta* | *-rc* | *-dev*) ;;
@@ -47,7 +47,7 @@ case "$RELEASE" in
 		if [[ "$RELEASE" =~ ^[0-9]+([.][0-9]+)*$ ]]; then
 			RELEASE="${RELEASE}-stable"
 		else
-			echo "Unsupported release '$1'. Use a version such as 4.7.2 or a tag such as 4.8-beta2." >&2
+			echo "Unsupported release '$1'. Use a version such as 4.8 or a tag such as 4.8-beta2." >&2
 			exit 2
 		fi
 		;;

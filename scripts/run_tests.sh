@@ -106,6 +106,33 @@ echo "== a recording asked for on the command line"
 "$PYTHON" "$REPO_ROOT/tests/expect.py" "$TOOLS/trace_processor_shell" "$USER_DIR/launch=1.perfetto-trace" \
 	--only from_launch:ai
 
+echo "== a full disk fails the stop"
+# A 64 KiB tmpfs: in a user namespace of its own where the kernel allows
+# that, else through sudo where that needs no password (CI).
+full_disk_game() {
+	"$GODOT_BIN" --headless --path "$REPO_ROOT" --script res://tests/full_disk_game.gd
+}
+FULL_DIR="$WORK/full"
+mkdir -p "$FULL_DIR"
+if [[ "$(uname -s)" != "Linux" ]]; then
+	echo "(skipped: Linux only)"
+elif unshare -rm true 2>/dev/null; then
+	export -f full_disk_game
+	export GODOT_BIN REPO_ROOT
+	PERFETTO_TEST_FULL_DIR="$FULL_DIR" unshare -rm bash -c \
+		'mount -t tmpfs -o size=64k tmpfs "$PERFETTO_TEST_FULL_DIR" && full_disk_game'
+elif sudo -n mount -t tmpfs -o "size=64k,uid=$(id -u),gid=$(id -g)" tmpfs "$FULL_DIR" 2>/dev/null; then
+	status=0
+	PERFETTO_TEST_FULL_DIR="$FULL_DIR" full_disk_game || status=$?
+	sudo -n umount "$FULL_DIR"
+	[[ "$status" -eq 0 ]]
+elif [[ -n "${CI:-}" ]]; then
+	echo "No way to mount a small tmpfs here." >&2
+	exit 1
+else
+	echo "(skipped: no user namespaces and no passwordless sudo to mount a tmpfs)"
+fi
+
 echo "== what the Trace autoload adds by itself, and a hitch saved"
 "$GODOT_BIN" --headless --path "$REPO_ROOT" --script res://tests/automatic_game.gd 2>&1 | tee "$WORK/automatic.log"
 AUTOMATIC=(frame:frames physics_tick:frames counter:godot.fps counter:custom.test/answer)

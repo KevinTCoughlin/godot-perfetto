@@ -25,6 +25,7 @@ namespace godot_perfetto {
 
 class PerfettoCategory;
 class PerfettoTrace;
+class StreamWriter;
 
 /// A slice that closes itself: `PerfettoTrace.scope()` opens it and it ends
 /// when the last reference to this object goes, which for a local variable is
@@ -160,7 +161,9 @@ public:
 	void start_from_command_line();
 	/// Stop the recording and write the trace. ERR_DOES_NOT_EXIST when none
 	/// is running, ERR_ALREADY_IN_USE when the one running was started from
-	/// the editor's debugger tab, or the file error.
+	/// the editor's debugger tab, or ERR_FILE_CANT_WRITE (or the error opening
+	/// the file) when any of the trace could not be written. A file cut short
+	/// is left in place: what it holds still opens.
 	godot::Error stop_recording();
 	bool is_recording() const;
 
@@ -190,8 +193,8 @@ private:
 	std::unique_ptr<perfetto::TracingSession> session;
 	/// Empty while the recording is one the editor's debugger asked for.
 	godot::String recording_path;
-	/// The SDK is writing the trace to `recording_path` as it goes.
-	bool streaming = false;
+	/// Writes a streamed recording's trace to its file as it goes.
+	std::unique_ptr<StreamWriter> stream;
 };
 
 /// Start the SDK and register the track-event data source. Once per process.

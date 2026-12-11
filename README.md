@@ -235,6 +235,11 @@ For a session too long for any buffer, pass `true` as a fourth argument,
 `streaming`: the buffer is written to the file every second, the trace holds
 everything, and what was written survives a crash.
 
+`stop_recording()` returns `OK` only when all of the trace reached the disk.
+On a full disk, or any other write that fails, streamed or not, it returns
+`ERR_FILE_CANT_WRITE` and leaves the file it cut short in place: it still
+opens, with the events written before the failure.
+
 **From the command line, from the first frame.** A game started with
 `--perfetto-trace=` after the `--` that separates its arguments from the
 engine's is recording before its first script runs, and the trace is written
@@ -439,7 +444,9 @@ library binds, and that all of them are harmless with no library). It also check
 threads (and that one whose event is not recorded goes no further), a
 recording limited to one category, a streamed one (in its file before the
 stop), one left running when the game quits, one asked for on the command
-line, and that `scripts/summarize.py` reads the trace.
+line, and that `scripts/summarize.py` reads the trace. On Linux, recordings
+to a 64 KiB tmpfs (in a user namespace, or through passwordless `sudo`) must
+fail their stop, streamed or not.
 
 A game that runs real frames checks what the autoload adds by itself (frame
 slices, physics ticks, a custom monitor, a warning as an instant on Godot 4.5

@@ -5,6 +5,13 @@ before 1.0 a minor version may change the API.
 
 ## Unreleased
 
+- `stop_recording()` returned `OK` for a trace that a full disk had cut
+  short. A streamed recording's write errors were dropped (the SDK wrote its
+  file and kept the errors to itself), and a recording kept in memory lost
+  the error from its last write, when the file was closed. Both now return
+  `ERR_FILE_CANT_WRITE` and log the path; the file cut short is left in place
+  and opens with what it holds.
+
 - A ring buffer that turned over within a second came back with no events
   at all: event names were only written again once a second. The period now
   shortens with the buffer size.

@@ -8,7 +8,6 @@
 
 #include <godot_cpp/classes/engine_debugger.hpp>
 #include <godot_cpp/classes/engine.hpp>
-#include <godot_cpp/classes/file_access.hpp>
 #include <godot_cpp/classes/os.hpp>
 #include <godot_cpp/classes/project_settings.hpp>
 #include <godot_cpp/core/class_db.hpp>
@@ -29,9 +28,15 @@
 #endif
 
 #include <algorithm>
+#include <cerrno>
+#include <chrono>
+#include <climits>
+#include <condition_variable>
 #include <cstring>
+#include <future>
 #include <memory>
 #include <string>
+#include <thread>
 #include <vector>
 
 PERFETTO_TRACK_EVENT_STATIC_STORAGE_IN_NAMESPACE(godot_perfetto);
@@ -110,7 +115,135 @@ perfetto::NamedTrack named_track(const CharString &p_track, int64_t p_id) {
 	return perfetto::NamedTrack(dynamic(p_track), static_cast<uint64_t>(p_id));
 }
 
+/// Opens `p_path`, a Godot path, to write a trace into: -1 if it cannot.
+int open_trace_file(const String &p_path) {
+	const String os_path = ProjectSettings::get_singleton()->globalize_path(p_path);
+	int fd = -1;
+#ifdef _WIN32
+	// Wide, for a user folder with letters outside the code page.
+	if (_wsopen_s(&fd, os_path.wide_string().get_data(), _O_WRONLY | _O_CREAT | _O_TRUNC | _O_BINARY, _SH_DENYWR, _S_IREAD | _S_IWRITE) != 0) {
+		fd = -1;
+	}
+#else
+	fd = open(os_path.utf8().get_data(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644); // NOLINT(cppcoreguidelines-pro-type-vararg)
+#endif
+	return fd;
+}
+
+/// False if any of the bytes did not reach the file, a short write too.
+bool write_all(int p_fd, const char *p_data, size_t p_size) {
+	while (p_size > 0) {
+#ifdef _WIN32
+		const int written = _write(p_fd, p_data, static_cast<unsigned int>(std::min<size_t>(p_size, INT_MAX)));
+#else
+		const ssize_t written = write(p_fd, p_data, p_size);
+		if (written < 0 && errno == EINTR) {
+			continue;
+		}
+#endif
+		if (written <= 0) {
+			return false;
+		}
+		p_data += written;
+		p_size -= static_cast<size_t>(written);
+	}
+	return true;
+}
+
+/// Puts the file on disk and closes it; false if either fails. A disk that
+/// takes writes in and refuses them later (a network drive) says so only here.
+bool close_trace_file(int p_fd) {
+#ifdef _WIN32
+	const bool synced = _commit(p_fd) == 0;
+	return _close(p_fd) == 0 && synced;
+#else
+	// EINVAL: a file with nothing to sync to, such as a pipe.
+	const bool synced = fsync(p_fd) == 0 || errno == EINVAL;
+	return close(p_fd) == 0 && synced;
+#endif
+}
+
+void print_write_error(const String &p_path) {
+	ERR_PRINT(vformat("PerfettoTrace: could not write all of the trace to %s. The file left there holds only part of it.", p_path));
+}
+
 } // namespace
+
+/// Writes a streamed recording to its file every second. The SDK can do that
+/// itself (TraceConfig::write_into_file), but drops its write errors: a short
+/// write, a failed one, the sync and the close. A full disk then left a file
+/// cut short that stop_recording() called a good trace.
+class StreamWriter {
+public:
+	StreamWriter(perfetto::TracingSession &p_session, int p_fd) :
+			session(p_session), fd(p_fd), thread([this] { run(); }) {}
+	StreamWriter(const StreamWriter &) = delete;
+	StreamWriter &operator=(const StreamWriter &) = delete;
+	~StreamWriter() {
+		stop();
+		if (fd >= 0) {
+			close_trace_file(fd);
+		}
+	}
+
+	/// Before the session stops: no more writes from the thread.
+	void stop() {
+		{
+			const std::lock_guard<std::mutex> lock(mutex);
+			stopping = true;
+		}
+		wake.notify_one();
+		if (thread.joinable()) {
+			thread.join();
+		}
+	}
+
+	/// After the session stops: the rest of the trace, then the file closed.
+	/// False if any of it failed.
+	bool finish() {
+		stop();
+		write_buffer();
+		const bool closed = close_trace_file(fd);
+		fd = -1;
+		return written && closed;
+	}
+
+private:
+	void run() {
+		std::unique_lock<std::mutex> lock(mutex);
+		while (!wake.wait_for(lock, std::chrono::milliseconds(STREAMING_WRITE_PERIOD_MS), [this] { return stopping; })) {
+			lock.unlock();
+			// Events still in a thread's chunk reach the buffer only on a flush.
+			session.FlushBlocking(STREAMING_WRITE_PERIOD_MS);
+			write_buffer();
+			lock.lock();
+		}
+	}
+
+	/// Moves what the buffer holds into the file. After a failed write the
+	/// rest is read and dropped: the file is no longer a trace past that point.
+	void write_buffer() {
+		std::promise<void> done;
+		session.ReadTrace([this, &done](perfetto::TracingSession::ReadTraceCallbackArgs p_args) {
+			if (written && p_args.size > 0) {
+				written = write_all(fd, p_args.data, p_args.size);
+			}
+			if (!p_args.has_more) {
+				done.set_value();
+			}
+		});
+		done.get_future().wait();
+	}
+
+	perfetto::TracingSession &session;
+	int fd;
+	bool written = true;
+	std::mutex mutex;
+	std::condition_variable wake;
+	bool stopping = false;
+	// Last: it starts running once constructed.
+	std::thread thread;
+};
 
 void initialize_tracing() {
 	perfetto::TracingInitArgs args;
@@ -475,27 +608,13 @@ Error PerfettoTrace::start_session(const String &p_path, int64_t p_buffer_kb, co
 		return ERR_ALREADY_IN_USE;
 	}
 
-	// A streamed trace is written by the SDK itself, which wants a file
-	// descriptor, not a Godot path.
 	int fd = -1;
 	if (p_streaming) {
-		const String os_path = ProjectSettings::get_singleton()->globalize_path(p_path);
-#ifdef _WIN32
-		// Wide, for a user folder with letters outside the code page.
-		if (_wsopen_s(&fd, os_path.wide_string().get_data(), _O_WRONLY | _O_CREAT | _O_TRUNC | _O_BINARY, _SH_DENYWR, _S_IREAD | _S_IWRITE) != 0) {
-			fd = -1;
-		}
-#else
-		fd = open(os_path.utf8().get_data(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644); // NOLINT(cppcoreguidelines-pro-type-vararg)
-#endif
+		fd = open_trace_file(p_path);
 		ERR_FAIL_COND_V_MSG(fd < 0, ERR_FILE_CANT_WRITE, vformat("PerfettoTrace: could not open %s to write the trace to.", p_path));
 	}
 
 	perfetto::TraceConfig config;
-	if (p_streaming) {
-		config.set_write_into_file(true);
-		config.set_file_write_period_ms(STREAMING_WRITE_PERIOD_MS);
-	}
 	config.add_buffers()->set_size_kb(static_cast<uint32_t>(p_buffer_kb));
 	// A ring buffer overwrites its oldest data, which is where each thread
 	// first wrote its event names and track descriptions. Without those the
@@ -517,18 +636,12 @@ Error PerfettoTrace::start_session(const String &p_path, int64_t p_buffer_kb, co
 	source->set_track_event_config_raw(track_events.SerializeAsString());
 
 	session = perfetto::Tracing::NewTrace(perfetto::kInProcessBackend);
-	session->Setup(config, fd);
-	if (fd >= 0) {
-		// The session holds a copy of its own.
-#ifdef _WIN32
-		_close(fd);
-#else
-		close(fd);
-#endif
-	}
+	session->Setup(config);
 	session->StartBlocking();
 	recording_path = p_path;
-	streaming = p_streaming;
+	if (fd >= 0) {
+		stream = std::make_unique<StreamWriter>(*session, fd);
+	}
 
 	// Name the process's track after the project, not the engine binary.
 	const CharString project = String(ProjectSettings::get_singleton()->get_setting("application/config/name", "Godot")).utf8();
@@ -552,44 +665,50 @@ Error PerfettoTrace::stop_recording() {
 			return ERR_ALREADY_IN_USE;
 		}
 		path = recording_path;
-		streamed = streaming;
+		streamed = stream != nullptr;
 	}
 	PackedByteArray bytes;
 	const Error stopped = stop_session(bytes);
+	if (stopped == ERR_FILE_CANT_WRITE) {
+		print_write_error(path);
+	}
 	// A streamed trace is in its file already.
 	if (stopped != OK || streamed) {
 		return stopped;
 	}
-	const Ref<FileAccess> file = FileAccess::open(path, FileAccess::WRITE);
-	if (file.is_null()) {
-		const Error error = FileAccess::get_open_error();
-		ERR_FAIL_V_MSG(error == OK ? ERR_CANT_OPEN : error, vformat("PerfettoTrace: could not write the trace to %s.", path));
+	// Not FileAccess: its close() drops the error from the last of the writes.
+	const int fd = open_trace_file(path);
+	ERR_FAIL_COND_V_MSG(fd < 0, ERR_FILE_CANT_OPEN, vformat("PerfettoTrace: could not open %s to write the trace to.", path));
+	const bool written = write_all(fd, reinterpret_cast<const char *>(bytes.ptr()), static_cast<size_t>(bytes.size()));
+	if (!close_trace_file(fd) || !written) {
+		print_write_error(path);
+		return ERR_FILE_CANT_WRITE;
 	}
-	file->store_buffer(bytes);
-	const Error error = file->get_error();
-	file->close();
-	return error;
+	return OK;
 }
 
 Error PerfettoTrace::stop_session(PackedByteArray &r_bytes) {
 	std::unique_ptr<perfetto::TracingSession> stopping;
-	bool streamed = false;
+	std::unique_ptr<StreamWriter> streamed;
 	{
 		const std::lock_guard<std::mutex> lock(session_mutex);
 		if (!session) {
 			return ERR_DOES_NOT_EXIST;
 		}
 		stopping = std::move(session);
+		streamed = std::move(stream);
 		recording_path = String();
-		streamed = streaming;
-		streaming = false;
 	}
 	godot_perfetto::TrackEvent::Flush();
+	if (streamed) {
+		streamed->stop();
+	}
 	stopping->StopBlocking();
 	if (streamed) {
-		// Stopping wrote what was left to the file.
+		const bool written = streamed->finish();
+		streamed.reset();
 		stopping.reset();
-		return OK;
+		return written ? OK : ERR_FILE_CANT_WRITE;
 	}
 	const std::vector<char> trace = stopping->ReadTraceBlocking();
 	stopping.reset();

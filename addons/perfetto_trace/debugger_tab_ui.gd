@@ -165,16 +165,29 @@ func _save() -> void:
 	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(TRACE_DIR))
 	var stamp := Time.get_datetime_string_from_system().replace(":", "-").replace("T", "_")
 	var path := "%s/trace_%s.perfetto-trace" % [TRACE_DIR, stamp]
-	var file := FileAccess.open(path, FileAccess.WRITE)
-	if file == null:
-		_refresh("Could not write %s: %s." % [path, error_string(FileAccess.get_open_error())])
+	var error := write_trace(path, _incoming)
+	if error != OK:
+		_refresh("Could not write %s: %s." % [path, error_string(error)])
 		return
-	file.store_buffer(_incoming)
-	file.close()
 	_incoming = PackedByteArray()
 	_last_path = ProjectSettings.globalize_path(path)
 	_refresh("")
 	trace_saved.emit(_last_path)
+
+
+## Writes `bytes` to `path`. Not OK unless the whole of it is in the file: a
+## full disk can refuse the last of a write only when the file is closed, so
+## the file's length is the one sure sign.
+static func write_trace(path: String, bytes: PackedByteArray) -> Error:
+	var file := FileAccess.open(path, FileAccess.WRITE)
+	if file == null:
+		return FileAccess.get_open_error()
+	var stored := file.store_buffer(bytes)
+	file.close()
+	file = FileAccess.open(path, FileAccess.READ)
+	if not stored or file == null or file.get_length() != bytes.size():
+		return ERR_FILE_CANT_WRITE
+	return OK
 
 
 func _on_open_pressed() -> void:

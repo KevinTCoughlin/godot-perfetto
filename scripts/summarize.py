@@ -70,6 +70,13 @@ def quoted(text: str) -> str:
     return "'" + text.replace("'", "''") + "'"
 
 
+def text(column: str) -> str:
+    """`column` with its double quotes doubled. trace_processor_shell puts
+    text in quotes but leaves the quotes inside it alone, so a slice named
+    `load "level"` would split its row in the CSV."""
+    return f"replace({column}, '\"', '\"\"')"
+
+
 def ms(nanoseconds: str | float) -> str:
     return f"{float(nanoseconds) / 1e6:.3f}"
 
@@ -138,7 +145,7 @@ def main() -> int:
         shell,
         args.trace,
         f"""
-        select s.category, s.name, count(*) as n, sum(s.dur) as total,
+        select {text("s.category")} as category, {text("s.name")} as name, count(*) as n, sum(s.dur) as total,
                percentile(s.dur, 50) as p50, percentile(s.dur, 95) as p95, max(s.dur) as longest
         from slice s
         where {in_categories} and s.dur > 0
@@ -158,8 +165,8 @@ def main() -> int:
     counters = query(
         shell,
         args.trace,
-        """
-        select ct.name, count(*) as n, min(c.value) as lo, avg(c.value) as mean, max(c.value) as hi
+        f"""
+        select {text("ct.name")} as name, count(*) as n, min(c.value) as lo, avg(c.value) as mean, max(c.value) as hi
         from counter c join counter_track ct on c.track_id = ct.id
         where ct.type = 'process_counter_track_event' or ct.type like '%track_event%'
         group by 1 order by 1;
@@ -243,7 +250,7 @@ def main() -> int:
           order by s.dur desc limit {max(args.worst, 0)}
         )
         select w.id, w.ts - (select start_ts from trace_bounds) as at, w.dur,
-               c.name as child, sum(c.dur) as child_total, count(c.id) as child_n
+               {text("c.name")} as child, sum(c.dur) as child_total, count(c.id) as child_n
         from worst w left join slice c on c.dur > 0 and (
           c.parent_id = w.id
           or (w.on_track and c.depth = 0 and c.category != w.category

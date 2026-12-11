@@ -3,7 +3,7 @@
 Notable changes, newest first. Versions follow [semantic versioning](https://semver.org);
 before 1.0 a minor version may change the API.
 
-## Unreleased
+## 0.3.0
 
 - `stop_recording()` returned `OK` for a trace that a full disk had cut
   short. A streamed recording's write errors were dropped (the SDK wrote its
@@ -20,7 +20,6 @@ before 1.0 a minor version may change the API.
   before. Trace files are no longer written through `FileAccess`, so a
   Windows path over 260 characters or an Android location only Godot's Java
   file access reaches cannot hold one.
-
 - A ring buffer that turned over within a second came back with no events
   at all: event names were only written again once a second. The period now
   shortens with the buffer size.
@@ -30,6 +29,8 @@ before 1.0 a minor version may change the API.
 - The editor's Perfetto tab said a trace was saved when a full disk had cut
   its file short. It now checks the file's length after writing and shows
   "Could not write" instead.
+- Tested on Godot 4.8 (4.8-stable): CI runs the tests on 4.4.1, 4.7.2 and
+  4.8 on Linux and on 4.8 on Windows and macOS. The minimum stays 4.4.
 
 ## 0.2.0
 

@@ -235,10 +235,16 @@ For a session too long for any buffer, pass `true` as a fourth argument,
 `streaming`: the buffer is written to the file every second, the trace holds
 everything, and what was written survives a crash.
 
-`stop_recording()` returns `OK` only when all of the trace reached the disk.
-On a full disk, or any other write that fails, streamed or not, it returns
-`ERR_FILE_CANT_WRITE` and leaves the file it cut short in place: it still
-opens, with the events written before the failure.
+`stop_recording()` returns `OK` only when all of the trace was written,
+synced and closed without an error (on macOS the sync reports errors but does
+not flush the drive's own cache). On a full disk, or any other write that
+fails, streamed or not, it returns `ERR_FILE_CANT_WRITE` and leaves the file
+it cut short in place: it still opens, with the events written before the
+failure. A streamed recording keeps recording after a failed write until it
+is stopped, but what it records from then on is dropped. Trace files are
+written with the C runtime rather than `FileAccess`, so a Windows path over
+260 characters, or an Android location only Godot's Java file access can
+reach, cannot hold one.
 
 **From the command line, from the first frame.** A game started with
 `--perfetto-trace=` after the `--` that separates its arguments from the

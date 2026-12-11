@@ -150,7 +150,12 @@
 		<method name="stop_recording">
 			<return type="int" enum="Error" />
 			<description>
-				Stops the recording and writes the trace file, which opens at [url=https://ui.perfetto.dev]ui.perfetto.dev[/url]. Returns [constant ERR_DOES_NOT_EXIST] if no recording is running, [constant ERR_ALREADY_IN_USE] if the one running was started from the editor's Perfetto debugger tab (which collects it itself), or the error from writing the file: [constant ERR_FILE_CANT_WRITE] when any of the trace did not reach the disk, as on a full one, streamed or not. A file cut short that way is left in place, and opens with the events written before the failure.
+				Stops the recording and writes the trace file, which opens at [url=https://ui.perfetto.dev]ui.perfetto.dev[/url]. The file is synced before it is closed, so a write the disk refuses late is reported too. Returns:
+				- [constant OK] when all of the trace was written.
+				- [constant ERR_DOES_NOT_EXIST] if no recording is running.
+				- [constant ERR_ALREADY_IN_USE] if the one running was started from the editor's Perfetto debugger tab (which collects it itself).
+				- [constant ERR_FILE_NOT_FOUND], [constant ERR_FILE_NO_PERMISSION] or [constant ERR_FILE_CANT_OPEN] if a recording kept in memory cannot open its file (a streamed one opened its file at the start).
+				- [constant ERR_FILE_CANT_WRITE] when any of the trace could not be written, synced or closed, as on a full disk, streamed or not. A file cut short that way is left in place and opens with the events written before the failure. A streamed recording keeps recording after a failed write until it is stopped, but what it records from then on is dropped.
 			</description>
 		</method>
 	</methods>

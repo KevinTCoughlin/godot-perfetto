@@ -115,8 +115,9 @@ perfetto::NamedTrack named_track(const CharString &p_track, int64_t p_id) {
 	return perfetto::NamedTrack(dynamic(p_track), static_cast<uint64_t>(p_id));
 }
 
-/// Opens `p_path`, a Godot path, to write a trace into: -1 if it cannot.
-int open_trace_file(const String &p_path) {
+/// Opens `p_path`, a Godot path, to write a trace into: -1 if it cannot, with
+/// `r_error` saying why as FileAccess would.
+int open_trace_file(const String &p_path, Error &r_error) {
 	const String os_path = ProjectSettings::get_singleton()->globalize_path(p_path);
 	int fd = -1;
 #ifdef _WIN32
@@ -127,6 +128,17 @@ int open_trace_file(const String &p_path) {
 #else
 	fd = open(os_path.utf8().get_data(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644); // NOLINT(cppcoreguidelines-pro-type-vararg)
 #endif
+	// _wsopen_s sets errno to the same values.
+	const int reason = errno;
+	if (fd >= 0) {
+		r_error = OK;
+	} else if (reason == ENOENT) {
+		r_error = ERR_FILE_NOT_FOUND;
+	} else if (reason == EACCES || reason == EPERM) {
+		r_error = ERR_FILE_NO_PERMISSION;
+	} else {
+		r_error = ERR_FILE_CANT_OPEN;
+	}
 	return fd;
 }
 
@@ -150,16 +162,23 @@ bool write_all(int p_fd, const char *p_data, size_t p_size) {
 	return true;
 }
 
-/// Puts the file on disk and closes it; false if either fails. A disk that
-/// takes writes in and refuses them later (a network drive) says so only here.
+/// Syncs the file and closes it; false if either fails. A disk that takes
+/// writes in and refuses them later (a network drive) says so only at the
+/// sync. On macOS fsync() does not flush the drive's own cache, but it does
+/// report those errors, which is all this is for.
 bool close_trace_file(int p_fd) {
 #ifdef _WIN32
 	const bool synced = _commit(p_fd) == 0;
 	return _close(p_fd) == 0 && synced;
 #else
+	int synced = 0;
+	do {
+		synced = fsync(p_fd);
+	} while (synced != 0 && errno == EINTR);
 	// EINVAL: a file with nothing to sync to, such as a pipe.
-	const bool synced = fsync(p_fd) == 0 || errno == EINVAL;
-	return close(p_fd) == 0 && synced;
+	const bool ok = synced == 0 || errno == EINVAL;
+	// Not retried on EINTR: on Linux the descriptor is gone either way.
+	return close(p_fd) == 0 && ok;
 #endif
 }
 
@@ -610,7 +629,8 @@ Error PerfettoTrace::start_session(const String &p_path, int64_t p_buffer_kb, co
 
 	int fd = -1;
 	if (p_streaming) {
-		fd = open_trace_file(p_path);
+		Error unused;
+		fd = open_trace_file(p_path, unused);
 		ERR_FAIL_COND_V_MSG(fd < 0, ERR_FILE_CANT_WRITE, vformat("PerfettoTrace: could not open %s to write the trace to.", p_path));
 	}
 
@@ -677,8 +697,9 @@ Error PerfettoTrace::stop_recording() {
 		return stopped;
 	}
 	// Not FileAccess: its close() drops the error from the last of the writes.
-	const int fd = open_trace_file(path);
-	ERR_FAIL_COND_V_MSG(fd < 0, ERR_FILE_CANT_OPEN, vformat("PerfettoTrace: could not open %s to write the trace to.", path));
+	Error opened = OK;
+	const int fd = open_trace_file(path, opened);
+	ERR_FAIL_COND_V_MSG(fd < 0, opened, vformat("PerfettoTrace: could not open %s to write the trace to.", path));
 	const bool written = write_all(fd, reinterpret_cast<const char *>(bytes.ptr()), static_cast<size_t>(bytes.size()));
 	if (!close_trace_file(fd) || !written) {
 		print_write_error(path);

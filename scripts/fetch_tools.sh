@@ -28,6 +28,22 @@ sha256_of() {
 	fi
 }
 
+# Extracts zip $1 into directory $2. The Windows runner image no longer ships
+# unzip, so fall back to PowerShell there (paths converted for it by cygpath).
+extract_zip() {
+	if command -v unzip >/dev/null 2>&1; then
+		unzip -q -o "$1" -d "$2"
+	elif command -v pwsh >/dev/null 2>&1 && command -v cygpath >/dev/null 2>&1; then
+		# shellcheck disable=SC2016 # PowerShell expands $env:, not bash
+		ZIP_IN="$(cygpath -w "$1")" ZIP_OUT="$(cygpath -w "$2")" \
+			pwsh -NoProfile -NonInteractive -Command \
+			'$ErrorActionPreference = "Stop"; Expand-Archive -Force -LiteralPath $env:ZIP_IN -DestinationPath $env:ZIP_OUT'
+	else
+		echo "Need unzip (or PowerShell on Windows) to extract $1." >&2
+		exit 1
+	fi
+}
+
 DEST="$REPO_ROOT/.cache/tools"
 if [[ ! -e "$DEST/$ARCHIVE/trace_processor_shell" && ! -e "$DEST/$ARCHIVE/trace_processor_shell.exe" ]]; then
 	mkdir -p "$DEST"
@@ -39,7 +55,7 @@ if [[ ! -e "$DEST/$ARCHIVE/trace_processor_shell" && ! -e "$DEST/$ARCHIVE/trace_
 		rm -f "$ZIP"
 		exit 1
 	fi
-	unzip -q -o "$ZIP" -d "$DEST"
+	extract_zip "$ZIP" "$DEST"
 	rm -f "$ZIP" "$DEST/$ARCHIVE"/*.pdb
 	chmod +x "$DEST/$ARCHIVE"/*
 fi

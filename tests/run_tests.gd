@@ -181,6 +181,11 @@ func _run() -> void:
 		"a streamed recording to nowhere is refused"
 	)
 	_check(not trace.is_recording(), "and leaves nothing running")
+	_check(trace.start_recording("user://no/such/folder/y", 64) == OK, "one kept in memory starts")
+	_check(
+		trace.stop_recording() == ERR_FILE_NOT_FOUND,
+		"and its stop says the folder is not there, as FileAccess would"
+	)
 
 	# Left running: quitting writes it.
 	_check(trace.start_recording("user://quit.perfetto-trace", 1024) == OK, "a third starts")

@@ -36,8 +36,12 @@ TOOLS="$("$REPO_ROOT/scripts/fetch_tools.sh")"
 WORK="$(mktemp -d)"
 TRACED_PID=""
 RECORD_PID=""
+FULL_MOUNTED=""
 cleanup() {
 	local status=$?
+	if [[ -n "$FULL_MOUNTED" ]] && ! sudo -n umount "$FULL_MOUNTED"; then
+		echo "warning: could not unmount the test tmpfs at $FULL_MOUNTED" >&2
+	fi
 	[[ -n "$RECORD_PID" ]] && kill "$RECORD_PID" 2>/dev/null || true
 	[[ -n "$TRACED_PID" ]] && kill "$TRACED_PID" 2>/dev/null || true
 	rm -rf -- "$WORK"
@@ -105,6 +109,42 @@ echo "== a recording asked for on the command line"
 	--perfetto-trace=user://launch=1.perfetto-trace --perfetto-buffer-kb=512 --perfetto-categories=ai --perfetto-streaming
 "$PYTHON" "$REPO_ROOT/tests/expect.py" "$TOOLS/trace_processor_shell" "$USER_DIR/launch=1.perfetto-trace" \
 	--only from_launch:ai
+
+echo "== a full disk fails the stop"
+# A 64 KiB tmpfs: in a user namespace of its own where the kernel allows
+# mounting one there, else through sudo where that needs no password (CI).
+# Bounded: a stop that never returned would otherwise hold the run forever.
+full_disk_game() {
+	local status=0
+	timeout 120 "$GODOT_BIN" --headless --path "$REPO_ROOT" --script res://tests/full_disk_game.gd || status=$?
+	if [[ "$status" -eq 124 ]]; then
+		echo "tests/full_disk_game.gd did not finish in 120 s: a stop on a full disk hung." >&2
+	fi
+	return "$status"
+}
+FULL_DIR="$WORK/full"
+mkdir -p "$FULL_DIR"
+if [[ "$(uname -s)" != "Linux" ]]; then
+	echo "(skipped: Linux only)"
+elif unshare -rm sh -c 'mount -t tmpfs -o size=64k tmpfs "$1"' _ "$FULL_DIR" 2>/dev/null; then
+	export -f full_disk_game
+	export GODOT_BIN REPO_ROOT
+	PERFETTO_TEST_FULL_DIR="$FULL_DIR" unshare -rm bash -c \
+		'mount -t tmpfs -o size=64k tmpfs "$PERFETTO_TEST_FULL_DIR" && full_disk_game'
+elif sudo -n mount -t tmpfs -o "size=64k,uid=$(id -u),gid=$(id -g)" tmpfs "$FULL_DIR" 2>/dev/null; then
+	FULL_MOUNTED="$FULL_DIR"
+	PERFETTO_TEST_FULL_DIR="$FULL_DIR" full_disk_game
+	if sudo -n umount "$FULL_DIR"; then
+		FULL_MOUNTED=""
+	else
+		echo "warning: could not unmount the test tmpfs at $FULL_DIR" >&2
+	fi
+elif [[ -n "${CI:-}" ]]; then
+	echo "No way to mount a small tmpfs here." >&2
+	exit 1
+else
+	echo "(skipped: no user namespaces and no passwordless sudo to mount a tmpfs)"
+fi
 
 echo "== what the Trace autoload adds by itself, and a hitch saved"
 "$GODOT_BIN" --headless --path "$REPO_ROOT" --script res://tests/automatic_game.gd 2>&1 | tee "$WORK/automatic.log"

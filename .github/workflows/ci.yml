@@ -24,6 +24,7 @@ jobs:
   linux:
     name: Linux build and tests
     runs-on: ubuntu-24.04
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -73,6 +74,7 @@ jobs:
   windows:
     name: Windows build and tests
     runs-on: windows-2025
+    timeout-minutes: 35
     defaults:
       run:
         shell: bash
@@ -101,6 +103,7 @@ jobs:
   macos:
     name: macOS build and tests
     runs-on: macos-15
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -128,6 +131,7 @@ jobs:
   ios:
     name: iOS build (arm64, not run)
     runs-on: macos-15
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -157,6 +161,7 @@ jobs:
   android:
     name: Android build (${{ matrix.abi }}, ${{ matrix.target }})
     runs-on: ubuntu-24.04
+    timeout-minutes: 25
     strategy:
       fail-fast: false
       # One target per ABI: the two targets differ only in the godot-cpp they
@@ -201,6 +206,7 @@ jobs:
   gdscript:
     name: GDScript lint
     runs-on: ubuntu-24.04
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

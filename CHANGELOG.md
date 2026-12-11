@@ -5,6 +5,22 @@ before 1.0 a minor version may change the API.
 
 ## Unreleased
 
+- `stop_recording()` returned `OK` for a trace that a full disk had cut
+  short. A streamed recording's write errors were dropped (the SDK wrote its
+  file and kept the errors to itself), and a recording kept in memory lost
+  the error from its last write, when the file was closed. Both now return
+  `ERR_FILE_CANT_WRITE` and log the path; the file cut short is left in place
+  and opens with what it holds. A streamed recording keeps recording after a
+  failed write until it is stopped, but drops what it records from then on.
+- Every `stop_recording()` now syncs the trace file before closing it, so a
+  write the disk refuses late is reported. That adds the time of one sync to
+  each stop: a few milliseconds for 8 MiB on an NVMe drive.
+- A recording kept in memory that cannot open its file returns
+  `ERR_FILE_NOT_FOUND`, `ERR_FILE_NO_PERMISSION` or `ERR_FILE_CANT_OPEN`, as
+  before. Trace files are no longer written through `FileAccess`, so a
+  Windows path over 260 characters or an Android location only Godot's Java
+  file access reaches cannot hold one.
+
 - A ring buffer that turned over within a second came back with no events
   at all: event names were only written again once a second. The period now
   shortens with the buffer size.

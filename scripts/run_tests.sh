@@ -156,6 +156,9 @@ grep -q "frame median: .* (+100%)" "$WORK/gate.log"
 # still name the work inside them.
 summarize "$USER_DIR/hitch.perfetto-trace" --frame frame --categories frames,game --worst 1
 grep -q " ms at .*: slow_work " "$WORK/gate.log"
+# A name with quotes in it is one row, not split at its comma.
+summarize "$USER_DIR/automatic.perfetto-trace" --categories game
+grep -Eq '^  game +load "level", 2 +1 ' "$WORK/gate.log"
 
 echo "== a recording started and collected over the debugger connection"
 # The game outruns the 2 MiB ring buffer: what is left must still be readable.

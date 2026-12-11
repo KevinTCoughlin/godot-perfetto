@@ -8,6 +8,9 @@ before 1.0 a minor version may change the API.
 - A ring buffer that turned over within a second came back with no events
   at all: event names were only written again once a second. The period now
   shortens with the buffer size.
+- `scripts/summarize.py` failed on a trace with a slice or counter whose
+  name held a double quote: the trace processor's CSV leaves those quotes
+  unescaped, so the row split and the script stopped with a `ValueError`.
 
 ## 0.2.0
 

@@ -46,6 +46,10 @@ func _run() -> void:
 	Performance.add_custom_monitor("test/words", func() -> String: return "not a number")
 
 	_check(trace.start_recording(TRACE_PATH, 1024) == OK, "start")
+	# Quotes and a comma in a name: scripts/summarize.py reads it back whole.
+	trace.begin('load "level", 2')
+	OS.delay_msec(1)
+	trace.end()
 	for frame in 5:
 		await process_frame
 	push_warning("a warning for the trace")

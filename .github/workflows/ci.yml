@@ -90,6 +90,7 @@ jobs:
           curl --fail --location --silent --show-error --retry 3 -o godot.zip \
             "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable/Godot_v${GODOT_VERSION}-stable_win64.exe.zip"
           # The Windows runner image no longer ships unzip; PowerShell is always there.
+          # shellcheck disable=SC2016 # $env:RUNNER_TEMP is expanded by PowerShell, not bash
           pwsh -NoProfile -Command 'Expand-Archive -LiteralPath godot.zip -DestinationPath "$env:RUNNER_TEMP/godot"'
         env:
           GODOT_VERSION: 4.7.2

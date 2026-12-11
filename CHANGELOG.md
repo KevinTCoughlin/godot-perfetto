@@ -11,6 +11,9 @@ before 1.0 a minor version may change the API.
 - `scripts/summarize.py` failed on a trace with a slice or counter whose
   name held a double quote: the trace processor's CSV leaves those quotes
   unescaped, so the row split and the script stopped with a `ValueError`.
+- The editor's Perfetto tab said a trace was saved when a full disk had cut
+  its file short. It now checks the file's length after writing and shows
+  "Could not write" instead.
 
 ## 0.2.0
 

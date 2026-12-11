@@ -169,6 +169,20 @@ echo "== a recording started and collected over the debugger connection"
 "$PYTHON" "$REPO_ROOT/tests/expect.py" "$TOOLS/trace_processor_shell" "$USER_DIR/debugger_tab.perfetto-trace" \
 	--wrapped debugger_frame:game
 
+echo "== the tab does not call a trace cut short saved"
+# A file size limit stands in for a full disk: writes past it fail with
+# EFBIG (SIGXFSZ ignored), as a full disk's fail with ENOSPC.
+case "$(uname -s)" in
+Linux | Darwin)
+	(
+		trap '' XFSZ
+		ulimit -f 256
+		PERFETTO_TEST_LIMIT_KB=256 exec "$GODOT_BIN" --headless --path "$REPO_ROOT" --script res://tests/save_trace_test.gd
+	)
+	;;
+*) echo "(skipped: no file size limit here)" ;;
+esac
+
 if [[ "$(uname -s)" != "Linux" ]]; then
 	echo "All tests passed (the system recording runs on Linux only)."
 	exit 0

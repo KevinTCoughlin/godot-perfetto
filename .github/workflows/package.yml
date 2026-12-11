@@ -220,7 +220,7 @@ jobs:
       - name: Try the zip in a new project
         run: |
           set -euo pipefail
-          for version in 4.4.1 4.7.2; do
+          for version in 4.4.1 4.7.2 4.8; do
             echo "::group::Godot $version"
             ./scripts/install_godot.sh "$version" "/tmp/godot-$version" x86_64
             GODOT="/tmp/godot-$version" ./scripts/smoke_zip.sh dist/godot-perfetto-*.zip

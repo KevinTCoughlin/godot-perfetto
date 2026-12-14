@@ -118,6 +118,13 @@ func _one(server: RefCounted, trace: PackedByteArray, label: String) -> void:
 		if not answer.is_empty() or not server.is_serving():
 			_failures.append("fuzz %s: %s got %s; want no answer yet" % [label, request, status])
 		return
+	# A request refused as it arrives (400, 431) may still be arriving when the
+	# server hangs up. Closing with input unread resets the connection, and on
+	# Windows the client then loses the answer: no answer is fine too.
+	if (want == 400 or want == 431) and answer.is_empty():
+		if not server.is_serving():
+			_failures.append("fuzz %s: %s stopped the server" % [label, request])
+		return
 	if not status.begins_with("HTTP/1.1 %d" % want):
 		_failures.append("fuzz %s: %s got %s; want %d" % [label, request, status, want])
 		return

@@ -3,6 +3,20 @@
 Notable changes, newest first. Versions follow [semantic versioning](https://semver.org);
 before 1.0 a minor version may change the API.
 
+## Unreleased
+
+- The Perfetto tab hands a saved trace to ui.perfetto.dev from
+  127.0.0.1:9001 for up to a minute. That server now answers only requests
+  whose `Host` header names 127.0.0.1:9001. Before, a web page open in the
+  browser that pointed its own domain at 127.0.0.1 (DNS rebinding) could read
+  the trace, whose name is the time it was saved; CORS does not stop a page
+  reading its own origin.
+- A request holding bytes outside ASCII logged a Unicode error in the
+  editor's Output on every frame until the request ended, and one that never
+  ended was kept, growing, for the whole minute. Requests are now read as
+  ASCII. One holding a NUL byte is refused with 400, and one past 8 KiB
+  without an end is refused with 431.
+
 ## 0.3.0
 
 - `stop_recording()` returned `OK` for a trace that a full disk had cut

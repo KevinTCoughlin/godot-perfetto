@@ -127,6 +127,7 @@ func _run() -> void:
 	runner.wait_to_finish()
 	_portable(trace)
 	_trace_server()
+	_failures.append_array(preload("res://tests/trace_server_fuzz.gd").new().run())
 
 	# One sample of each of Godot's monitors, as counters.
 	var monitors: Node = preload("res://addons/perfetto_trace/perfetto_monitors.gd").new()

@@ -9,10 +9,19 @@ extends RefCounted
 ## http://127.0.0.1:9001, the address Perfetto's own record_android_trace
 ## serves on. This serves that one file there, to that one site, and stops
 ## once the page has fetched it or `TIMEOUT_MSEC` has passed.
+##
+## Any program on the machine, and any web page through the browser, can
+## connect while it serves. Only a request naming this host gets anything, and
+## a request is answered or dropped once it reaches `MAX_REQUEST` bytes.
 
 const PORT := 9001
 const ORIGIN := "https://ui.perfetto.dev"
 const TIMEOUT_MSEC := 60_000
+## The Host header a browser sends for the address `serve()` returns.
+const HOST := "127.0.0.1:%d" % PORT
+## Longest request kept while waiting for its end. The Perfetto UI's is a few
+## hundred bytes.
+const MAX_REQUEST := 8192
 
 var _server := TCPServer.new()
 var _bytes := PackedByteArray()
@@ -68,10 +77,18 @@ func poll() -> void:
 		var available := client.get_available_bytes()
 		if available > 0:
 			_requests[index].append_array(client.get_data(available)[1])
-		var request := _requests[index].get_string_from_utf8()
-		if not request.contains("\r\n\r\n"):
+		# A request is ASCII; decoding it as UTF-8 would log an error on
+		# every poll for each stray byte. Decoding stops at a NUL byte, which
+		# no request may hold.
+		var request := _requests[index].get_string_from_ascii()
+		if _requests[index].has(0):
+			_reply(client, "400 Bad Request")
+		elif request.contains("\r\n\r\n"):
+			served = _answer(client, request) or served
+		elif _requests[index].size() > MAX_REQUEST:
+			_reply(client, "431 Request Header Fields Too Large")
+		else:
 			continue
-		served = _answer(client, request) or served
 		client.disconnect_from_host()
 		_clients.remove_at(index)
 		_requests.remove_at(index)
@@ -81,9 +98,20 @@ func poll() -> void:
 
 ## Answers one request. True once the trace itself has been sent.
 func _answer(client: StreamPeerTCP, request: String) -> bool:
-	var first := request.get_slice("\r\n", 0).split(" ")
+	var lines := request.get_slice("\r\n\r\n", 0).split("\r\n")
+	var first := lines[0].split(" ")
 	var method := first[0] if first.size() > 0 else ""
 	var path := first[1].uri_decode() if first.size() > 1 else ""
+	var hosts := PackedStringArray()
+	for line in lines.slice(1):
+		if line.to_lower().begins_with("host:"):
+			hosts.append(line.substr(5).strip_edges())
+	# A page that points its own domain at 127.0.0.1 (DNS rebinding) is
+	# same-origin with this server, so CORS would not keep the trace from it.
+	# Its requests name its domain, not this host.
+	if hosts != PackedStringArray([HOST]):
+		_reply(client, "404 Not Found")
+		return false
 	var cors := "Access-Control-Allow-Origin: %s\r\n" % ORIGIN
 	if method == "OPTIONS":
 		client.put_data(
@@ -100,12 +128,7 @@ func _answer(client: StreamPeerTCP, request: String) -> bool:
 		)
 		return false
 	if method != "GET" or path != "/" + _file_name:
-		client.put_data(
-			(
-				"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
-				. to_utf8_buffer()
-			)
-		)
+		_reply(client, "404 Not Found")
 		return false
 	var head := (
 		(
@@ -118,3 +141,10 @@ func _answer(client: StreamPeerTCP, request: String) -> bool:
 	client.put_data(head.to_utf8_buffer())
 	client.put_data(_bytes)
 	return true
+
+
+## An empty answer with `status`, such as "404 Not Found".
+func _reply(client: StreamPeerTCP, status: String) -> void:
+	client.put_data(
+		("HTTP/1.1 %s\r\nContent-Length: 0\r\nConnection: close\r\n\r\n" % status).to_utf8_buffer()
+	)

@@ -43,33 +43,6 @@ const HOSTS: Array = [
 	[HOST, "rebound.example:9001"],
 ]
 
-
-class ErrorLog:
-	extends Logger
-	var errors := PackedStringArray()
-	var _mutex := Mutex.new()
-
-	func _log_error(
-		function: String,
-		_file: String,
-		_line: int,
-		code: String,
-		rationale: String,
-		_editor_notify: bool,
-		_error_type: int,
-		_script_backtrace: Array[ScriptBacktrace]
-	) -> void:
-		_mutex.lock()
-		errors.append("%s: %s %s" % [function, code, rationale])
-		_mutex.unlock()
-
-	func _log_message(message: String, error: bool) -> void:
-		if error:
-			_mutex.lock()
-			errors.append(message.strip_edges())
-			_mutex.unlock()
-
-
 var _failures := PackedStringArray()
 var _rng := RandomNumberGenerator.new()
 var _refused := 0
@@ -85,8 +58,12 @@ func run(fuzz_seed := 1, requests := 300) -> PackedStringArray:
 	for index in trace.size():
 		trace[index] = index % 253
 	var server: RefCounted = TraceServer.new()
-	var log := ErrorLog.new()
-	OS.add_logger(log)
+	# Logger arrived in Godot 4.5. On 4.4 the errors go unchecked, and the
+	# calls go through call() so this still parses there.
+	var log: Object = null
+	if ClassDB.class_exists("Logger"):
+		log = load("res://tests/error_log.gd").new()
+		OS.call("add_logger", log)
 	for index in requests:
 		if not server.is_serving() and server.serve(trace, NAME).is_empty():
 			_failures.append("fuzz: could not listen on 127.0.0.1:9001")
@@ -94,11 +71,13 @@ func run(fuzz_seed := 1, requests := 300) -> PackedStringArray:
 		_one(server, trace, "seed %d request %d" % [fuzz_seed, index])
 		if _failures.size() >= 5:
 			break
-	OS.remove_logger(log)
 	server.stop()
 	if env_requests.is_valid_int():
 		print("fuzz: %d requests, %d refused connections retried" % [requests, _refused])
-	for error in log.errors.slice(0, 3):
+	if log == null:
+		return _failures
+	OS.call("remove_logger", log)
+	for error: String in log.errors.slice(0, 3):
 		_failures.append("fuzz: a request put an error in the Output: %s" % error)
 	return _failures
 

@@ -42,6 +42,28 @@ func _initialize() -> void:
 	_check(tab._open.disabled, "nothing to open")
 	tab.free()
 
+	# Two traces saved within a second are two files, not one written over.
+	tab = TabUi.new()
+	saved.clear()
+	tab.trace_saved.connect(func(path: String) -> void: saved.append(path))
+	for content: int in [1, 2]:
+		var trace := PackedByteArray([content])
+		tab.received("perfetto:trace_begin", [trace.size()])
+		tab.received("perfetto:trace_chunk", [trace])
+		tab.received("perfetto:trace_end", [])
+	_check(saved.size() == 2, "both traces saved: %s" % [saved])
+	if saved.size() == 2:
+		_check(saved[0] != saved[1], "each under a name of its own: %s" % [saved])
+		_check(
+			FileAccess.get_file_as_bytes(saved[0]) == PackedByteArray([1]),
+			"the first trace is still the first"
+		)
+		_check(
+			FileAccess.get_file_as_bytes(saved[1]) == PackedByteArray([2]),
+			"the second trace is the second"
+		)
+	tab.free()
+
 	for failure in _failures:
 		push_error(failure)
 	if _failures.is_empty():

@@ -5,6 +5,10 @@ before 1.0 a minor version may change the API.
 
 ## Unreleased
 
+- The Perfetto tab names a saved trace after the second it was saved in, so
+  a second trace saved within that second replaced the first. It is now
+  saved beside it with `_2` (then `_3`, ...) added to its name, as hitches'
+  traces are.
 - The Perfetto tab hands a saved trace to ui.perfetto.dev from
   127.0.0.1:9001 for up to a minute. That server now answers only requests
   whose `Host` header names 127.0.0.1:9001. Before, a web page open in the

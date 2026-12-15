@@ -5,6 +5,16 @@ before 1.0 a minor version may change the API.
 
 ## Unreleased
 
+- PerfettoHitches could delete the trace it had just saved, before
+  `hitch_saved` named it. Traces are pruned oldest first by name, and the
+  names order by time only to the second: within one they order by the
+  frame's milliseconds, so a 120 ms hitch saved after a 300 ms one in the
+  same second counted as the older. A `perfetto_trace/hitches/keep` below 1
+  deleted it every time. The trace just saved is now never pruned, and
+  `keep` counts as at least 1.
+- A `perfetto_trace/hitches/buffer_kb` outside 64 to 1048576 (the project
+  setting is not held to the inspector's range) recorded nothing and logged
+  an error every second. It is now clamped to that range.
 - The Perfetto tab names a saved trace after the second it was saved in, so
   a second trace saved within that second replaced the first. It is now
   saved beside it with `_2` (then `_3`, ...) added to its name, as hitches'

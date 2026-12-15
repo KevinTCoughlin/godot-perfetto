@@ -110,6 +110,12 @@ echo "== a recording asked for on the command line"
 "$PYTHON" "$REPO_ROOT/tests/expect.py" "$TOOLS/trace_processor_shell" "$USER_DIR/launch=1.perfetto-trace" \
 	--only from_launch:ai
 
+echo "== odd input, and threads racing recordings that start and stop"
+"$GODOT_BIN" --headless --path "$REPO_ROOT" --script res://tests/stress_game.gd 2>&1 | tee "$WORK/stress.log"
+grep -q "^stress test: ok" "$WORK/stress.log"
+"$PYTHON" "$REPO_ROOT/tests/expect.py" "$TOOLS/trace_processor_shell" "$USER_DIR/odd.perfetto-trace" \
+	--has after_odd:game "flow step:game"
+
 echo "== a full disk fails the stop"
 # A 64 KiB tmpfs: in a user namespace of its own where the kernel allows
 # mounting one there, else through sudo where that needs no password (CI).

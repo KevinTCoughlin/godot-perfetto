@@ -165,6 +165,12 @@ func _save() -> void:
 	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(TRACE_DIR))
 	var stamp := Time.get_datetime_string_from_system().replace(":", "-").replace("T", "_")
 	var path := "%s/trace_%s.perfetto-trace" % [TRACE_DIR, stamp]
+	# Two traces saved in the same second would share a name, and the second
+	# would replace the first. `_2` sorts after it, as hitches' names do.
+	var taken := 1
+	while FileAccess.file_exists(path):
+		taken += 1
+		path = "%s/trace_%s_%d.perfetto-trace" % [TRACE_DIR, stamp, taken]
 	var error := write_trace(path, _incoming)
 	if error != OK:
 		_refresh("Could not write %s: %s." % [path, error_string(error)])

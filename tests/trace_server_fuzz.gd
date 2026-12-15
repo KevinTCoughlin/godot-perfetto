@@ -205,11 +205,14 @@ func _exchange(
 		client.poll()
 		var status := client.get_status()
 		if status == StreamPeerTCP.STATUS_CONNECTED:
+			# Read before writing: a write to a connection the server has already
+			# answered and closed fails and closes this end (seen on macOS), and
+			# reading it then logs an error that the test blames on the server.
+			if client.get_available_bytes() > 0:
+				answer.append_array(client.get_data(client.get_available_bytes())[1])
 			if sent < chunks.size():
 				client.put_data(chunks[sent])
 				sent += 1
-			if client.get_available_bytes() > 0:
-				answer.append_array(client.get_data(client.get_available_bytes())[1])
 		else:
 			break
 		OS.delay_msec(1)

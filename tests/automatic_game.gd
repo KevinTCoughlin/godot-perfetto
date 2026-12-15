@@ -126,6 +126,42 @@ func _run() -> void:
 	await process_frame
 	for file in DirAccess.get_files_at(HITCH_FOLDER):
 		DirAccess.remove_absolute(HITCH_FOLDER.path_join(file))
+	await _hitches_out_of_range()
+
+
+## Settings past the inspector's ranges, as a project setting can hold them.
+## A long hitch, then a shorter one in the same second: the shorter one's
+## name sorts first, and was deleted as the oldest.
+func _hitches_out_of_range() -> void:
+	var hitches := PerfettoHitches.new()
+	hitches.budget_ms = 100.0
+	hitches.after_seconds = 0.0
+	hitches.buffer_kb = 8
+	hitches.folder = HITCH_FOLDER
+	hitches.keep = 0
+	var saved: Array[String] = []
+	hitches.hitch_saved.connect(func(path: String, _ms: float) -> void: saved.append(path))
+	root.add_child(hitches)
+	await _frames_until(hitches.is_recording)
+	if not _check(hitches.is_recording(), "an 8 KiB buffer setting still records"):
+		hitches.queue_free()
+		return
+	# Early in a second, so both land in it.
+	while fmod(Time.get_unix_time_from_system(), 1.0) > 0.05:
+		await process_frame
+	for ms in [300, 120]:
+		var before := saved.size()
+		for frame in PerfettoHitches.SETTLE_FRAMES + 1:
+			await process_frame
+		OS.delay_msec(ms)
+		await _frames_until(func() -> bool: return saved.size() > before)
+	if _check(saved.size() == 2, "both hitches were saved: %s" % [saved]):
+		_check(FileAccess.file_exists(saved[1]), "keep 0 keeps the newest: %s" % saved[1])
+		_check(not FileAccess.file_exists(saved[0]), "and only it")
+	hitches.queue_free()
+	await process_frame
+	for file in DirAccess.get_files_at(HITCH_FOLDER):
+		DirAccess.remove_absolute(HITCH_FOLDER.path_join(file))
 
 
 func _frames_until(done: Callable) -> void:

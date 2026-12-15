@@ -101,7 +101,9 @@ func _pending_path() -> String:
 
 func _start() -> void:
 	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(folder))
-	_owning = _trace.start_recording(_pending_path(), buffer_kb) == OK
+	# The project setting is not held to the inspector's range: a size the
+	# library refuses logged an error every second and recorded nothing.
+	_owning = _trace.start_recording(_pending_path(), clampi(buffer_kb, 64, 1048576)) == OK
 	_retry_at = Time.get_ticks_msec() + RETRY_MSEC
 	_settle = SETTLE_FRAMES
 	_save_at = 0
@@ -124,7 +126,7 @@ func _save() -> void:
 		path = folder.path_join("%s_%d.perfetto-trace" % [base, taken])
 	if DirAccess.rename_absolute(_pending_path(), path) != OK:
 		return
-	_prune()
+	_prune(path.get_file())
 	_start()
 	hitch_saved.emit(path, worst)
 
@@ -138,12 +140,17 @@ func _abandon() -> void:
 		DirAccess.remove_absolute(_pending_path())
 
 
-func _prune() -> void:
+## Deletes the oldest traces beyond `keep`, never `newest`, the one just saved.
+func _prune(newest: String) -> void:
 	var saved: Array[String] = []
 	for file in DirAccess.get_files_at(folder):
-		if file.begins_with("hitch_") and file != PENDING_NAME:
+		if file.begins_with("hitch_") and file != PENDING_NAME and file != newest:
 			saved.append(file)
-	# The names begin with the time, so they sort by age.
+	# The names begin with the time, so they sort by age, but only to the
+	# second: within one they sort by the frame's milliseconds, and a 120 ms
+	# hitch saved after a 300 ms one sorted first and was deleted as the
+	# oldest. A `keep` below 1 (the project setting is not held to the
+	# inspector's range) deleted it too, before hitch_saved named it.
 	saved.sort()
-	while saved.size() > keep:
+	while saved.size() > maxi(keep, 1) - 1:
 		DirAccess.remove_absolute(folder.path_join(saved.pop_front()))

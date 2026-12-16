@@ -154,7 +154,11 @@ fi
 
 echo "== what the Trace autoload adds by itself, and a hitch saved"
 "$GODOT_BIN" --headless --path "$REPO_ROOT" --script res://tests/automatic_game.gd 2>&1 | tee "$WORK/automatic.log"
-AUTOMATIC=(frame:frames physics_tick:frames counter:godot.fps counter:custom.test/answer)
+AUTOMATIC=(frame:frames physics_tick:frames counter:godot.fps counter:custom.test/answer
+	unit:godot.fps=fps unit:godot.process_s=s unit:godot.memory_static_bytes=bytes)
+if grep -q "^automatic test: custom monitors have units" "$WORK/automatic.log"; then
+	AUTOMATIC+=(unit:custom.test/bytes=bytes)
+fi
 # Godot 4.4 has no Logger class to hear errors with.
 if grep -q "^automatic test: ok, errors traced" "$WORK/automatic.log"; then
 	AUTOMATIC+=(warning:log)
@@ -172,6 +176,7 @@ SUMMARY="$(TRACE_PROCESSOR="$TOOLS/trace_processor_shell" "$PYTHON" "$REPO_ROOT/
 printf '%s\n' "$SUMMARY"
 grep -Eq '^  game +physics +3 ' <<<"$SUMMARY"
 grep -Eq '^  enemies +3 +10 +11 +12$' <<<"$SUMMARY"
+grep -Eq '^  temperature +°C +1 +41.5 +41.5 +41.5$' <<<"$SUMMARY"
 grep -Fq 'Frames (frame): 3, 3 over 0.05 ms' <<<"$SUMMARY"
 [[ "$(grep -c ' ms at .*: physics ' <<<"$SUMMARY")" -eq 3 ]]
 

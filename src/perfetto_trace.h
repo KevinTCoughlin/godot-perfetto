@@ -72,7 +72,7 @@ public:
 	void end();
 	godot::Ref<PerfettoScope> scope(const godot::String &p_name, const godot::Dictionary &p_args = godot::Dictionary());
 	void instant(const godot::String &p_name, const godot::Dictionary &p_args = godot::Dictionary());
-	void counter(const godot::String &p_name, double p_value);
+	void counter(const godot::String &p_name, double p_value, const godot::String &p_unit = godot::String());
 	void begin_on(const godot::String &p_track, const godot::String &p_name, const godot::Dictionary &p_args = godot::Dictionary(), int64_t p_id = 0);
 	void end_on(const godot::String &p_track, int64_t p_id = 0);
 	void instant_on(const godot::String &p_track, const godot::String &p_name, const godot::Dictionary &p_args = godot::Dictionary(), int64_t p_id = 0);
@@ -126,8 +126,11 @@ public:
 	godot::Ref<PerfettoScope> scope(const godot::String &p_name, const godot::Dictionary &p_args = godot::Dictionary());
 	/// A point in time on the calling thread.
 	void instant(const godot::String &p_name, const godot::Dictionary &p_args = godot::Dictionary());
-	/// A sample of the process-wide counter track `p_name`.
-	void counter(const godot::String &p_name, double p_value);
+	/// A sample of the process-wide counter track `p_name`. `p_unit` says
+	/// what its values are in, for a trace viewer to label them with: `ns`,
+	/// `bytes` and `count` are Perfetto's own; anything else (`ms`, `fps`,
+	/// `°C`) is shown as written. Give a track the same unit every time.
+	void counter(const godot::String &p_name, double p_value, const godot::String &p_unit = godot::String());
 
 	/// Open a slice on the process-wide track `p_track`, not on a thread: for
 	/// work that spans frames or threads (a level load, a request, a match).

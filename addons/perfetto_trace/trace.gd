@@ -39,7 +39,7 @@ class NoCategory:
 	func instant(_name_of_instant: String, _args: Dictionary = {}) -> void:
 		pass
 
-	func counter(_name_of_counter: String, _value: float) -> void:
+	func counter(_name_of_counter: String, _value: float, _unit := "") -> void:
 		pass
 
 	func begin_on(_track: String, _name_of_slice: String, _args: Dictionary = {}, _id := 0) -> void:
@@ -173,9 +173,9 @@ func instant(name_of_instant: String, args: Dictionary = {}) -> void:
 		_trace.instant(name_of_instant, args)
 
 
-func counter(name_of_counter: String, value: float) -> void:
+func counter(name_of_counter: String, value: float, unit := "") -> void:
 	if _trace:
-		_trace.counter(name_of_counter, value)
+		_trace.counter(name_of_counter, value, unit)
 
 
 func begin_on(track: String, name_of_slice: String, args: Dictionary = {}, id := 0) -> void:

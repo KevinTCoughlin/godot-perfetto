@@ -6,11 +6,11 @@
 tests/run_tests.gd.
 
     expect.py TRACE_PROCESSOR_SHELL TRACE [--process NAME | --system | --only NAME:CATEGORY... |
-              --wrapped NAME:CATEGORY... | --has NAME:CATEGORY... counter:NAME...]
+              --wrapped NAME:CATEGORY... | --has NAME:CATEGORY... counter:NAME... unit:NAME=UNIT...]
 
 Exit status 1, with what differed, unless the trace holds exactly the test's
 events: the slices and their nesting, the worker thread's slice on a thread of
-its own, the arguments with their types, and the counter samples.
+its own, the arguments with their types, and the counter samples and units.
 """
 from __future__ import annotations
 
@@ -48,6 +48,12 @@ from counter c join counter_track ct on c.track_id = ct.id
 where ct.name in ('enemies', 'godot.objects', 'agents')
 order by c.ts;
 """
+# Every counter track and its unit, '' for none.
+UNITS = """
+select distinct ct.name, coalesce(ct.unit, '') as unit
+from counter c join counter_track ct on c.track_id = ct.id
+order by ct.name;
+"""
 
 
 def query(shell: str, trace: str, sql: str) -> list[dict[str, str]]:
@@ -78,7 +84,9 @@ select s.name, s.category from slice s where s.category not in ('frames', 'log')
 """
 HAS = """
 select distinct s.name || ':' || s.category as what from slice s
-union select distinct 'counter:' || ct.name from counter c join counter_track ct on c.track_id = ct.id;
+union select distinct 'counter:' || ct.name from counter c join counter_track ct on c.track_id = ct.id
+union select distinct 'unit:' || ct.name || '=' || ct.unit from counter c join counter_track ct on c.track_id = ct.id
+where ct.unit is not null;
 """
 AI = """
 select s.name, s.depth, coalesce(pt.name, 'thread') as track
@@ -110,7 +118,7 @@ def main() -> int:
 
     if option == "--has":
         # At least one of each of these: slices as name:category, counters
-        # as counter:name.
+        # as counter:name, a counter's unit as unit:name=unit.
         have = {row["what"] for row in query(shell, trace, HAS)}
         check("missing from the trace", sorted(set(sys.argv[4:]) - have), [])
         return finish(f"trace ok: has {', '.join(sys.argv[4:])}")
@@ -213,6 +221,22 @@ def main() -> int:
     check("one sample of the object-count monitor, above zero", len(nodes) == 1 and nodes[0] > 0.0, True)
 
     check("the ai category's counter", [float(c["value"]) for c in counters if c["name"] == "agents"], [3.0])
+    # Perfetto's three units by their own names, any other as written, and
+    # none where none was given.
+    want_units = [
+        ("wait", "ns"),
+        ("heap", "bytes"),
+        ("spawned", "count"),
+        ("frame_time", "ms"),
+        ("temperature", "°C"),
+        ("plan_time", "ms"),
+        ("godot.memory_static_bytes", "bytes"),
+        ("enemies", ""),
+        ("agents", ""),
+        ("godot.objects", ""),
+    ]
+    units = {u["name"]: u["unit"] for u in query(shell, trace, UNITS)}
+    check("counter units (name, unit)", [(name, units.get(name)) for name, _ in want_units], want_units)
     return finish(
         f"trace ok: {len(slices)} thread slices, {len(tracks)} track slices, "
         f"{len(args)} arguments, {len(counters)} counter samples"

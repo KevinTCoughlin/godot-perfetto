@@ -15,6 +15,8 @@ const TIMEOUT_MSEC := 20_000
 
 var _failures: PackedStringArray = []
 var _saved: Array[String] = []
+## Whether this Godot says what each custom monitor measures.
+var _typed_monitors := false
 
 
 func _initialize() -> void:
@@ -22,6 +24,8 @@ func _initialize() -> void:
 	for failure in _failures:
 		push_error(failure)
 	if _failures.is_empty():
+		if _typed_monitors:
+			print("automatic test: custom monitors have units")
 		# Godot 4.4 has no Logger to hear errors with.
 		print(
 			(
@@ -44,6 +48,11 @@ func _run() -> void:
 		return
 	Performance.add_custom_monitor("test/answer", func() -> int: return 42)
 	Performance.add_custom_monitor("test/words", func() -> String: return "not a number")
+	# A Godot that says what a custom monitor measures takes a fourth
+	# argument: memory, 1, is in bytes. Older ones would refuse the call.
+	_typed_monitors = Performance.has_method(&"get_custom_monitor_types")
+	if _typed_monitors:
+		Performance.call(&"add_custom_monitor", "test/bytes", func() -> int: return 2048, [], 1)
 
 	_check(trace.start_recording(TRACE_PATH, 1024) == OK, "start")
 	# Quotes and a comma in a name: scripts/summarize.py reads it back whole.
@@ -59,6 +68,8 @@ func _run() -> void:
 	# Left registered, their lambdas outlive GDScript at exit and Godot crashes.
 	Performance.remove_custom_monitor("test/answer")
 	Performance.remove_custom_monitor("test/words")
+	if _typed_monitors:
+		Performance.remove_custom_monitor("test/bytes")
 
 	var hitches := PerfettoHitches.new()
 	# Well over what a busy CI machine does to a frame by itself. If one

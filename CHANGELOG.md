@@ -5,6 +5,18 @@ before 1.0 a minor version may change the API.
 
 ## Unreleased
 
+- `counter(name, value, unit)`: a counter track can say what its values are
+  in (`ms`, `bytes`, `fps`, `°C`, ...), on `PerfettoTrace`,
+  `PerfettoCategory` and the `Trace` autoload. `ns`, `bytes` and `count` are
+  written as Perfetto's own units, anything else as text; the value is not
+  converted. The unit is `counter_track.unit` in the trace processor, and
+  `scripts/summarize.py` prints it beside each counter. Without one a
+  counter is written as before.
+- `PerfettoMonitors` gives Godot's monitors their units: `s` for the
+  process and physics times, `bytes` for memory, `fps` for the frame rate,
+  `ms` for the render times, set in its new `units` dictionary. A custom
+  monitor added as memory or time gets `bytes` or `s` where Godot reports
+  the type. The track names are unchanged.
 - PerfettoHitches could delete the trace it had just saved, before
   `hitch_saved` named it. Traces are pruned oldest first by name, and the
   names order by time only to the second: within one they order by the

@@ -10,7 +10,7 @@
                        [--tolerance 20]
 
 Always: each slice name with its count, total, median, 95th percentile and
-longest, and each counter with its range.
+longest, and each counter with its unit and range.
 
 With --frame NAME, where NAME is the slice the game wraps a frame's work in:
 how many of those ran over the budget, and for the worst few, which slices
@@ -166,7 +166,8 @@ def main() -> int:
         shell,
         args.trace,
         f"""
-        select {text("ct.name")} as name, count(*) as n, min(c.value) as lo, avg(c.value) as mean, max(c.value) as hi
+        select {text("ct.name")} as name, {text("coalesce(max(ct.unit), '')")} as unit,
+            count(*) as n, min(c.value) as lo, avg(c.value) as mean, max(c.value) as hi
         from counter c join counter_track ct on c.track_id = ct.id
         where ct.type = 'process_counter_track_event' or ct.type like '%track_event%'
         group by 1 order by 1;
@@ -175,8 +176,12 @@ def main() -> int:
     if counters:
         print("\nCounters")
         table(
-            ["name", "samples", "min", "mean", "max"],
-            [[c["name"], c["n"], f"{float(c['lo']):g}", f"{float(c['mean']):.4g}", f"{float(c['hi']):g}"] for c in counters],
+            ["name", "unit", "samples", "min", "mean", "max"],
+            [
+                [c["name"], c["unit"], c["n"], f"{float(c['lo']):g}", f"{float(c['mean']):.4g}", f"{float(c['hi']):g}"]
+                for c in counters
+            ],
+            left=2,
         )
 
     numbers: dict = {

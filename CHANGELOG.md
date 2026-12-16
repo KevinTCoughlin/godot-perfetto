@@ -5,6 +5,12 @@ before 1.0 a minor version may change the API.
 
 ## Unreleased
 
+- A streamed recording (`streaming`) lost events whenever more than its
+  buffer arrived within a second: the buffer was written to the file once a
+  second and the ring overwrote the rest unread, so a 64 KiB stream of a
+  2 MB/s burst kept only its last tenth. It is now emptied on the same
+  period as the event names are written again, which keeps up with about
+  8 MB/s at any buffer size.
 - `counter(name, value, unit)`: a counter track can say what its values are
   in (`ms`, `bytes`, `fps`, `°C`, ...), on `PerfettoTrace`,
   `PerfettoCategory` and the `Trace` autoload. `ns`, `bytes` and `count` are

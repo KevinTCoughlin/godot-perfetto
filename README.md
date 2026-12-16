@@ -256,8 +256,9 @@ viewer drops them. At 100,000 events a second, 1 MiB is enough. This trace
 holds the game's events only.
 
 For a session too long for any buffer, pass `true` as a fourth argument,
-`streaming`: the buffer is written to the file every second, the trace holds
-everything, and what was written survives a crash.
+`streaming`: the buffer is emptied into the file on that same period, the
+trace holds everything up to about 8 MB of events a second, and what was
+written survives a crash.
 
 `stop_recording()` returns `OK` only when all of the trace was written,
 synced and closed without an error (on macOS the sync reports errors but does

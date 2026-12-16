@@ -6,7 +6,8 @@
 tests/run_tests.gd.
 
     expect.py TRACE_PROCESSOR_SHELL TRACE [--process NAME | --system | --only NAME:CATEGORY... |
-              --wrapped NAME:CATEGORY... | --has NAME:CATEGORY... counter:NAME... unit:NAME=UNIT...]
+              --wrapped NAME:CATEGORY... | --has NAME:CATEGORY... counter:NAME... unit:NAME=UNIT... |
+              --encoding | --restart N | --filled | --filled-all]
 
 Exit status 1, with what differed, unless the trace holds exactly the test's
 events: the slices and their nesting, the worker thread's slice on a thread of
@@ -16,6 +17,7 @@ from __future__ import annotations
 
 import csv
 import io
+import math
 import os
 import subprocess
 import sys
@@ -95,6 +97,49 @@ where s.category = 'ai'
 order by s.ts, s.depth;
 """
 
+# tests/encoding_game.gd's traces. Counter values with all 17 digits (`!`:
+# SQLite's printf stops at 16 without it).
+EDGE_COUNTERS = """
+select ct.name, coalesce(ct.unit, '') as unit, count(*) as samples,
+  case when max(c.value) is null then 'null' else printf('%!.17g', max(c.value)) end as value
+from counter c join counter_track ct on c.track_id = ct.id
+where ct.name like 'edge.%' group by ct.id order by ct.name;
+"""
+LANES = """
+select pt.name as track, count(distinct pt.id) as tracks, count(*) as slices, min(s.dur) > 0 as closed,
+  group_concat(extract_arg(s.arg_set_id, 'debug.id'), ',') as ids
+from slice s join process_track pt on s.track_id = pt.id
+group by pt.name order by pt.name;
+"""
+WORKERS = """
+select count(*) as slices, count(distinct s.track_id) as tracks, count(distinct t.tid) as threads,
+  sum(t.tid = main.tid) as on_main, min(s.dur) > 0 as closed
+from slice s join thread_track tt on s.track_id = tt.id join thread t using (utid),
+  (select t.tid from slice s join thread_track tt on s.track_id = tt.id join thread t using (utid)
+   where s.name = 'handoff' limit 1) as main
+where s.name = 'worker';
+"""
+HANDOFFS = """
+select count(*) as joined from flow f
+join slice o on f.slice_out = o.id join slice i on f.slice_in = i.id
+where o.name = 'handoff' and i.name = 'worker'
+  and extract_arg(o.arg_set_id, 'debug.id') = extract_arg(i.arg_set_id, 'debug.id');
+"""
+RESTART = """
+select (select group_concat(s.name || '@' || coalesce(pt.name, 'thread'), ',')
+        from slice s left join process_track pt on s.track_id = pt.id) as slices,
+  (select group_concat(ct.name || '=' || coalesce(ct.unit, '') || ':' || c.value, ',')
+   from counter c join counter_track ct on c.track_id = ct.id) as counters,
+  (select count(*) from stats where name like 'packet_skipped%' and value > 0) as skipped;
+"""
+FILLED = """
+select count(*) as fills, coalesce(min(cast(extract_arg(arg_set_id, 'debug.i') as int)), -1) as first,
+  coalesce(max(cast(extract_arg(arg_set_id, 'debug.i') as int)), -1) as last,
+  (select count(*) from slice where name = 'after_fill') as after
+from slice where name = 'fill';
+"""
+FILL_EVENTS = 20000
+
 
 def main() -> int:
     shell, trace = sys.argv[1], sys.argv[2]
@@ -130,6 +175,71 @@ def main() -> int:
         names = sorted({f"{s['name']}:{s['category']}" for s in query(shell, trace, NAMES)})
         check("the distinct slices in the trace", names, sorted(sys.argv[4:]))
         return finish(f"trace ok: {', '.join(names)}")
+
+    if option == "--encoding":
+        # Counter values at the limits of a double: NaN reads as NULL.
+        check(
+            "edge counters (name, unit, samples, value)",
+            [
+                (c["name"], c["unit"], int(c["samples"]), None if c["value"] == "null" else float(c["value"]))
+                for c in query(shell, trace, EDGE_COUNTERS)
+            ],
+            [
+                ("edge.big_int", "", 1, 2.0**53),
+                ("edge.inf", "", 1, math.inf),
+                ("edge.max", "", 1, sys.float_info.max),
+                ("edge.min", "", 1, -sys.float_info.max),
+                ("edge.minus_inf", "", 1, -math.inf),
+                ("edge.nan", "", 1, None),
+                ("edge.negative_bytes", "bytes", 1, -4096.0),
+            ],
+        )
+        # A track for each id of one name, the int64 limits too; one for each
+        # name of one id.
+        lanes = {row["track"]: row for row in query(shell, trace, LANES)}
+        check(
+            "named tracks (name, tracks, slices, all closed)",
+            [(n, int(lanes[n]["tracks"]), int(lanes[n]["slices"]), lanes[n]["closed"]) for n in sorted(lanes)],
+            [("lane", 5, 5, "1"), ("lane_a", 1, 1, "1"), ("lane_b", 1, 1, "1")],
+        )
+        check(
+            "the ids of the lane slices",
+            sorted(int(i) for i in lanes.get("lane", {"ids": ""})["ids"].split(",") if i),
+            sorted([0, 1, -1, -(2**63), 2**63 - 1]),
+        )
+        # Threads that came and went: each slice closed, on its own thread.
+        workers = query(shell, trace, WORKERS)[0]
+        check(
+            "worker slices (slices, tracks, threads, on the main thread, all closed)",
+            (int(workers["slices"]), int(workers["tracks"]), int(workers["threads"]), workers["on_main"], workers["closed"]),
+            (24, 24, 24, "0", "1"),
+        )
+        check("flows from each handoff to its worker", int(query(shell, trace, HANDOFFS)[0]["joined"]), 24)
+        return finish("trace ok: edge counters, named tracks, threads and flows")
+
+    if option == "--restart":
+        # One of several recordings in a row: it reads on its own.
+        n = sys.argv[4]
+        row = query(shell, trace, RESTART)[0]
+        check(
+            "the restarted recording (slices, counters, packets skipped)",
+            (row["slices"], row["counters"], row["skipped"]),
+            (f"restart_{n}@restart track,restart_{n}@thread", f"restarted=bytes:{float(n)}", "0"),
+        )
+        return finish(f"trace ok: recording {n} of a restart")
+
+    if option in ("--filled", "--filled-all"):
+        # A 64 KiB buffer given far more than it holds. Ring: what is left
+        # reads, up to the last event. Streamed: every event.
+        row = query(shell, trace, FILLED)[0]
+        fills, first, last = int(row["fills"]), int(row["first"]), int(row["last"])
+        check("the last event", (last, row["after"]), (FILL_EVENTS - 1, "1"))
+        check("the newest events read, one after the other", fills, last - first + 1)
+        if option == "--filled-all":
+            check("events kept by the stream", (fills, first), (FILL_EVENTS, 0))
+        else:
+            check("the ring buffer wrapped", int(query(shell, trace, WRAPPED)[0]["chunks"]) > 0, True)
+        return finish(f"trace ok: {fills} of {FILL_EVENTS} events, the last {last}")
 
     if option == "--only":
         # A recording of chosen categories, or one written at quit: exactly

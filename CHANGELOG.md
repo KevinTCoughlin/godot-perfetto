@@ -17,6 +17,13 @@ before 1.0 a minor version may change the API.
   `ms` for the render times, set in its new `units` dictionary. A custom
   monitor added as memory or time gets `bytes` or `s` where Godot reports
   the type. The track names are unchanged.
+- `scripts/summarize.py` stopped with a `UnicodeEncodeError` on Windows when
+  its output went to a pipe or a file and a name held a character outside
+  the ANSI code page, such as an emoji; other non-ASCII text came out in that
+  code page. It now always writes UTF-8.
+- `scripts/summarize.py` stopped with a `ValueError` on a counter whose
+  samples were all NaN (the trace processor reads them as NULL). Its range
+  now prints as `-`.
 - PerfettoHitches could delete the trace it had just saved, before
   `hitch_saved` named it. Traces are pruned oldest first by name, and the
   names order by time only to the second: within one they order by the

@@ -115,6 +115,9 @@ echo "== odd input, and threads racing recordings that start and stop"
 grep -q "^stress test: ok" "$WORK/stress.log"
 "$PYTHON" "$REPO_ROOT/tests/expect.py" "$TOOLS/trace_processor_shell" "$USER_DIR/odd.perfetto-trace" \
 	--has after_odd:game "flow step:game"
+# Its names and units are odd text, its counters NaN and infinite.
+TRACE_PROCESSOR="$TOOLS/trace_processor_shell" "$PYTHON" "$REPO_ROOT/scripts/summarize.py" \
+	"$USER_DIR/odd.perfetto-trace" >"$WORK/odd_summary.log"
 
 echo "== a full disk fails the stop"
 # A 64 KiB tmpfs: in a user namespace of its own where the kernel allows

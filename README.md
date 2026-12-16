@@ -96,7 +96,7 @@ Every method may be called from any thread. The editor's help (F1,
 | `end()` | Closes the calling thread's innermost open slice. |
 | `scope(name, args = {})` | Opens a slice and returns a `PerfettoScope` that closes it when released: hold it in a local and the slice ends when the function returns, early returns included. Null, with nothing allocated, while no session is recording. |
 | `instant(name, args = {})` | A point in time on the calling thread. |
-| `counter(name, value)` | A sample of the process-wide counter track `name`. |
+| `counter(name, value, unit = "")` | A sample of the process-wide counter track `name`, its values in `unit` (see [Counter units](#counter-units)). |
 | `begin_on(track, name, args = {}, id = 0)` | Opens a slice on the named track `track`, not on a thread: for work that spans frames or threads (a level load, a request, a match). |
 | `end_on(track, id = 0)` | Closes that track's innermost open slice, from any thread. |
 | `instant_on(track, name, args = {}, id = 0)` | A point in time on that track. |
@@ -111,6 +111,26 @@ Every method may be called from any thread. The editor's help (F1,
 `begin()` and `end()` pair up per thread. Slices on one named track must
 nest; give ones that overlap (two downloads at once) different `id`s, and each
 gets a track of its own under the same name.
+
+### Counter units
+
+A counter's third argument says what its values are in. The trace keeps it
+with the track, for a viewer to label the values with:
+
+```gdscript
+PerfettoTrace.counter("heap", heap_bytes, "bytes")
+PerfettoTrace.counter("ping", ping_ms, "ms")
+PerfettoTrace.counter("gpu_temp", celsius, "°C")
+```
+
+`ns`, `bytes` and `count` are written as Perfetto's own units; any other
+text as it is. The value is written as given, never converted. A track is
+found by its name alone, so give one track the same unit every time: the
+unit goes with the track's description, which each thread writes again as it
+records, and a track given two units keeps whichever of them the first
+description in the trace has. In
+`trace_processor` the unit is `counter_track.unit`, and
+`scripts/summarize.py` prints it beside each counter.
 
 ### Categories
 
@@ -182,8 +202,12 @@ and orphan counts, static and video memory, as `godot.*` counter tracks.
 add_child(PerfettoMonitors.new())
 ```
 
-Its `monitors` dictionary (`Performance.Monitor` to track name) and
-`every_frames` are yours to change.
+Its `monitors` dictionary (`Performance.Monitor` to track name), `units`
+(`Performance.Monitor` to [unit](#counter-units): `s` for the process and
+physics times, `bytes` for memory, `fps` for the frame rate) and
+`every_frames` are yours to change. The render times are in `ms`. A custom
+monitor added as memory or time (`Performance.MONITOR_TYPE_MEMORY`, `_TIME`)
+gets `bytes` or `s`, on a Godot that has those types.
 
 ## Recording a trace
 
@@ -443,8 +467,8 @@ building the Android library.
 `scripts/run_tests.sh` (needs the `editor` library and Godot on `PATH`, or
 `GODOT=`) records a known set of events twice and checks each trace with
 Perfetto's `trace_processor_shell`: slice names and nesting, a worker
-thread's slice on its own thread, argument types, counter samples, scopes
-ended by a return, named-track slices closed from another thread, a monitor
+thread's slice on its own thread, argument types, counter samples and units,
+scopes ended by a return, named-track slices closed from another thread, a monitor
 sample, a named category, the `Trace` autoload (that it has every method the
 library binds, and that all of them are harmless with no library). It also checks a flow between two
 threads (and that one whose event is not recorded goes no further), a

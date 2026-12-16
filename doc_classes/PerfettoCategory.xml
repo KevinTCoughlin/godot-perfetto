@@ -41,8 +41,9 @@
 			<return type="void" />
 			<param index="0" name="name" type="String" />
 			<param index="1" name="value" type="float" />
+			<param index="2" name="unit" type="String" default="&quot;&quot;" />
 			<description>
-				As [method PerfettoTrace.counter], in this category. A counter track is found by its name alone: two categories writing the same name write the same track.
+				As [method PerfettoTrace.counter], in this category, with the same [param unit]. A counter track is found by its name alone: two categories writing the same name write the same track.
 			</description>
 		</method>
 		<method name="end">

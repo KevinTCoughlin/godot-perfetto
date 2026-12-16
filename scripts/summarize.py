@@ -10,7 +10,7 @@
                        [--tolerance 20]
 
 Always: each slice name with its count, total, median, 95th percentile and
-longest, and each counter with its range.
+longest, and each counter with its unit and range.
 
 With --frame NAME, where NAME is the slice the game wraps a frame's work in:
 how many of those ran over the budget, and for the worst few, which slices
@@ -81,6 +81,12 @@ def ms(nanoseconds: str | float) -> str:
     return f"{float(nanoseconds) / 1e6:.3f}"
 
 
+def number(value: str, spec: str) -> str:
+    """A counter's value as `spec` formats it. The trace processor reads a NaN
+    sample as NULL, and a counter of nothing else has no range to print."""
+    return "-" if value == "[NULL]" else format(float(value), spec)
+
+
 def table(headers: list[str], rows: list[list[str]], left: int = 1) -> None:
     """Print rows in columns: the first `left` flush left, the rest flush right."""
     widths = [max(len(str(r[i])) for r in [headers] + rows) for i in range(len(headers))]
@@ -114,6 +120,10 @@ def regressions(now: dict, before: dict, tolerance: float) -> list[str]:
 
 
 def main() -> int:
+    # Names are the game's own text. Into a pipe or a file, Python on Windows
+    # writes the ANSI code page, which has no "°" of its own for a UTF-8
+    # reader and no emoji at all: one in a slice name stopped the script.
+    sys.stdout.reconfigure(encoding="utf-8")
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("trace")
     parser.add_argument("--frame", metavar="NAME", help="the slice that wraps one frame's work")
@@ -166,7 +176,8 @@ def main() -> int:
         shell,
         args.trace,
         f"""
-        select {text("ct.name")} as name, count(*) as n, min(c.value) as lo, avg(c.value) as mean, max(c.value) as hi
+        select {text("ct.name")} as name, {text("coalesce(max(ct.unit), '')")} as unit,
+            count(*) as n, min(c.value) as lo, avg(c.value) as mean, max(c.value) as hi
         from counter c join counter_track ct on c.track_id = ct.id
         where ct.type = 'process_counter_track_event' or ct.type like '%track_event%'
         group by 1 order by 1;
@@ -175,8 +186,12 @@ def main() -> int:
     if counters:
         print("\nCounters")
         table(
-            ["name", "samples", "min", "mean", "max"],
-            [[c["name"], c["n"], f"{float(c['lo']):g}", f"{float(c['mean']):.4g}", f"{float(c['hi']):g}"] for c in counters],
+            ["name", "unit", "samples", "min", "mean", "max"],
+            [
+                [c["name"], c["unit"], c["n"], number(c["lo"], "g"), number(c["mean"], ".4g"), number(c["hi"], "g")]
+                for c in counters
+            ],
+            left=2,
         )
 
     numbers: dict = {

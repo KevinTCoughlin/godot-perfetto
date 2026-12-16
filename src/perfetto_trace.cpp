@@ -115,6 +115,27 @@ perfetto::NamedTrack named_track(const CharString &p_track, int64_t p_id) {
 	return perfetto::NamedTrack(dynamic(p_track), static_cast<uint64_t>(p_id));
 }
 
+/// The process-wide counter track `p_name`, its values in `p_unit`. The
+/// three units Perfetto has a name for are written as that name; any other
+/// is written as text. The track is the same one whatever the unit: only
+/// its name tells tracks apart, as for a counter with none.
+perfetto::CounterTrack counter_track(const CharString &p_name, const CharString &p_unit) {
+	using Unit = perfetto::CounterTrack::Unit;
+	const perfetto::CounterTrack track(dynamic(p_name));
+	const char *unit = p_unit.get_data();
+	if (std::strcmp(unit, "ns") == 0) {
+		return track.set_unit(Unit::UNIT_TIME_NS);
+	}
+	if (std::strcmp(unit, "bytes") == 0) {
+		return track.set_unit(Unit::UNIT_SIZE_BYTES);
+	}
+	if (std::strcmp(unit, "count") == 0) {
+		return track.set_unit(Unit::UNIT_COUNT);
+	}
+	// Read when the event writes the track's description, before p_unit goes.
+	return track.set_unit_name(unit);
+}
+
 /// Opens `p_path`, a Godot path, to write a trace into: -1 if it cannot, with
 /// `r_error` saying why as FileAccess would.
 int open_trace_file(const String &p_path, Error &r_error) {
@@ -351,10 +372,15 @@ void shutdown_tracing() {
 		TRACE_EVENT_END(m_category, named_track(gp_track, m_id)); \
 	} while (false)
 
-#define GP_COUNTER(m_category, m_name, m_value) \
+#define GP_COUNTER(m_category, m_name, m_value, m_unit) \
 	do { \
 		const CharString gp_name = (m_name).utf8(); \
-		TRACE_COUNTER(m_category, perfetto::CounterTrack(dynamic(gp_name)), m_value); \
+		if ((m_unit).is_empty()) { \
+			TRACE_COUNTER(m_category, perfetto::CounterTrack(dynamic(gp_name)), m_value); \
+		} else { \
+			const CharString gp_unit = (m_unit).utf8(); \
+			TRACE_COUNTER(m_category, counter_track(gp_name, gp_unit), m_value); \
+		} \
 	} while (false)
 // NOLINTEND(cppcoreguidelines-macro-usage)
 
@@ -444,12 +470,12 @@ void PerfettoCategory::instant(const String &p_name, const Dictionary &p_args) {
 	GP_INSTANT(named, p_name, p_args);
 }
 
-void PerfettoCategory::counter(const String &p_name, double p_value) {
+void PerfettoCategory::counter(const String &p_name, double p_value, const String &p_unit) {
 	if (!is_enabled()) {
 		return;
 	}
 	const perfetto::DynamicCategory named = *category;
-	GP_COUNTER(named, p_name, p_value);
+	GP_COUNTER(named, p_name, p_value, p_unit);
 }
 
 void PerfettoCategory::begin_on(const String &p_track, const String &p_name, const Dictionary &p_args, int64_t p_id) {
@@ -485,7 +511,7 @@ void PerfettoCategory::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("end"), &PerfettoCategory::end);
 	ClassDB::bind_method(D_METHOD("scope", "name", "args"), &PerfettoCategory::scope, DEFVAL(Dictionary()));
 	ClassDB::bind_method(D_METHOD("instant", "name", "args"), &PerfettoCategory::instant, DEFVAL(Dictionary()));
-	ClassDB::bind_method(D_METHOD("counter", "name", "value"), &PerfettoCategory::counter);
+	ClassDB::bind_method(D_METHOD("counter", "name", "value", "unit"), &PerfettoCategory::counter, DEFVAL(String()));
 	ClassDB::bind_method(D_METHOD("begin_on", "track", "name", "args", "id"), &PerfettoCategory::begin_on, DEFVAL(Dictionary()), DEFVAL(0));
 	ClassDB::bind_method(D_METHOD("end_on", "track", "id"), &PerfettoCategory::end_on, DEFVAL(0));
 	ClassDB::bind_method(D_METHOD("instant_on", "track", "name", "args", "id"), &PerfettoCategory::instant_on, DEFVAL(Dictionary()), DEFVAL(0));
@@ -550,11 +576,11 @@ void PerfettoTrace::instant(const String &p_name, const Dictionary &p_args) {
 	GP_INSTANT("game", p_name, p_args);
 }
 
-void PerfettoTrace::counter(const String &p_name, double p_value) {
+void PerfettoTrace::counter(const String &p_name, double p_value, const String &p_unit) {
 	if (!TRACE_EVENT_CATEGORY_ENABLED("game")) {
 		return;
 	}
-	GP_COUNTER("game", p_name, p_value);
+	GP_COUNTER("game", p_name, p_value, p_unit);
 }
 
 void PerfettoTrace::begin_on(const String &p_track, const String &p_name, const Dictionary &p_args, int64_t p_id) {
@@ -821,7 +847,7 @@ void PerfettoTrace::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("begin_on", "track", "name", "args", "id"), &PerfettoTrace::begin_on, DEFVAL(Dictionary()), DEFVAL(0));
 	ClassDB::bind_method(D_METHOD("end_on", "track", "id"), &PerfettoTrace::end_on, DEFVAL(0));
 	ClassDB::bind_method(D_METHOD("instant_on", "track", "name", "args", "id"), &PerfettoTrace::instant_on, DEFVAL(Dictionary()), DEFVAL(0));
-	ClassDB::bind_method(D_METHOD("counter", "name", "value"), &PerfettoTrace::counter);
+	ClassDB::bind_method(D_METHOD("counter", "name", "value", "unit"), &PerfettoTrace::counter, DEFVAL(String()));
 	ClassDB::bind_method(D_METHOD("category", "name"), &PerfettoTrace::category);
 	ClassDB::bind_method(D_METHOD("flow", "id"), &PerfettoTrace::flow);
 	ClassDB::bind_method(D_METHOD("start_recording", "path", "buffer_kb", "categories", "streaming"), &PerfettoTrace::start_recording, DEFVAL(16384), DEFVAL(PackedStringArray()), DEFVAL(false));

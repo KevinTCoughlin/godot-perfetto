@@ -50,7 +50,8 @@ func _odd_input() -> void:
 		trace.begin(text, {text: text, 1: text, "nested": {"a": [text]}})
 		trace.instant(text, {text: NAN})
 		trace.counter(text, NAN)
-		trace.counter(text, INF)
+		# The same track again, with the odd text as its unit.
+		trace.counter(text, INF, text)
 		trace.begin_on(text, text, {}, -1)
 		trace.instant_on(text, text, {}, 1 << 62)
 		trace.end_on(text, -1)
@@ -61,6 +62,14 @@ func _odd_input() -> void:
 			category.begin(text)
 			category.end()
 			category.instant_on(text, text)
+			category.counter(text, -INF, text)
+	# That burst (about 1 MB in a few milliseconds, single events over
+	# 256 KiB) can outrun the SDK's 256 KiB shared memory, which drops what
+	# does not fit (TrackEvent's kDrop policy). The thread's events are then
+	# unreadable until it next writes its incremental state, within
+	# incremental_state_period_ms(): 1 s at 8 MiB. The macOS runner did.
+	# What follows that must read.
+	OS.delay_msec(1100)
 	# Ends with nothing open, on the thread and on a track.
 	for i in 10:
 		trace.end()
@@ -114,7 +123,8 @@ func _emit(trace: Object, index: int) -> void:
 		trace.begin("work", {"n": n})
 		var scope: Object = trace.scope("scope")
 		category.begin_on("shared", "step", {}, n % 3)
-		trace.counter("thread %d" % index, n)
+		# One track, its unit changing under the recordings.
+		trace.counter("thread %d" % index, n, "ms" if n % 2 == 0 else "bytes")
 		category.end_on("shared", n % 3)
 		scope = null
 		trace.end()

@@ -49,8 +49,15 @@
 			<return type="void" />
 			<param index="0" name="name" type="String" />
 			<param index="1" name="value" type="float" />
+			<param index="2" name="unit" type="String" default="&quot;&quot;" />
 			<description>
 				Writes one sample of the process-wide counter track [param name].
+				[param unit] says what the values are in, and goes into the trace with the track for a viewer to label them with. [code]ns[/code], [code]bytes[/code] and [code]count[/code] are written as Perfetto's own units; anything else, such as [code]ms[/code], [code]fps[/code] or [code]°C[/code], as written. The value is not converted.
+				[codeblock]
+				PerfettoTrace.counter("heap", heap_bytes, "bytes")
+				PerfettoTrace.counter("ping", ping_ms, "ms")
+				[/codeblock]
+				A track is found by its name alone, so give it the same unit every time. The unit goes with the track's description, which a trace holds from the track's first sample on each thread and again each time the recording repeats its descriptions: a track given two units keeps the one its first description in the trace has, which can be either.
 			</description>
 		</method>
 		<method name="end">

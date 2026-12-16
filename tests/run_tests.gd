@@ -67,6 +67,12 @@ func _run() -> void:
 		trace.counter("enemies", 10 + frame)
 		trace.end()
 	trace.instant("checkpoint", {"gate": 2})
+	# Counters with units: Perfetto's three by their own name, others as text.
+	trace.counter("wait", 1500, "ns")
+	trace.counter("heap", 4096, "bytes")
+	trace.counter("spawned", 2, "count")
+	trace.counter("frame_time", 16.5, "ms")
+	trace.counter("temperature", 41.5, "°C")
 
 	var worker := Thread.new()
 	worker.start(
@@ -108,6 +114,7 @@ func _run() -> void:
 	ai.instant("replan")
 	ai.end()
 	ai.counter("agents", 3)
+	ai.counter("plan_time", 2.5, "ms")
 	_scoped(ai, true)
 	ai.begin_on("pathfinding", "request")
 	ai.end_on("pathfinding")
@@ -129,9 +136,13 @@ func _run() -> void:
 	_trace_server()
 	_failures.append_array(preload("res://tests/trace_server_fuzz.gd").new().run())
 
-	# One sample of each of Godot's monitors, as counters.
+	# One sample of each of Godot's monitors, as counters: static memory with
+	# its unit, the object count with none.
 	var monitors: Node = preload("res://addons/perfetto_trace/perfetto_monitors.gd").new()
-	monitors.monitors = {Performance.OBJECT_COUNT: "godot.objects"}
+	monitors.monitors = {
+		Performance.OBJECT_COUNT: "godot.objects",
+		Performance.MEMORY_STATIC: "godot.memory_static_bytes",
+	}
 	root.add_child(monitors)
 	monitors.sample()
 	# As on a platform with no library: nothing to sample, and no error.
@@ -220,6 +231,7 @@ func _portable(trace: Object) -> void:
 	portable.end()
 	portable.instant("dropped")
 	portable.counter("dropped", 1.0)
+	portable.counter("dropped", 1.0, "ms")
 	portable.begin_on("dropped", "dropped", {}, 1)
 	portable.instant_on("dropped", "dropped")
 	portable.end_on("dropped", 1)
@@ -235,6 +247,7 @@ func _portable(trace: Object) -> void:
 	none.end()
 	none.instant("dropped")
 	none.counter("dropped", 1.0)
+	none.counter("dropped", 1.0, "ms")
 	none.begin_on("dropped", "dropped")
 	none.instant_on("dropped", "dropped")
 	none.end_on("dropped")

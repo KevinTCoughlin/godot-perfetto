@@ -41,8 +41,21 @@ var monitors: Dictionary = {
 	Performance.RENDER_VIDEO_MEM_USED: "godot.video_memory_bytes",
 }
 
+## Unit of the counter track for each [enum Performance.Monitor] in
+## [member monitors], for a trace viewer to label its values with (see
+## [method PerfettoTrace.counter]). A monitor not in here has none.
+var units: Dictionary = {
+	Performance.TIME_FPS: "fps",
+	Performance.TIME_PROCESS: "s",
+	Performance.TIME_PHYSICS_PROCESS: "s",
+	Performance.MEMORY_STATIC: "bytes",
+	Performance.RENDER_VIDEO_MEM_USED: "bytes",
+}
+
 var _trace: Object = null
 var _frame := 0
+## Whether this Godot says what each custom monitor measures.
+var _custom_types := Performance.has_method(&"get_custom_monitor_types")
 
 
 func _init() -> void:
@@ -75,21 +88,34 @@ func sample() -> void:
 	if _trace == null:
 		return
 	for monitor: int in monitors:
-		_trace.counter(monitors[monitor], Performance.get_monitor(monitor))
+		_trace.counter(monitors[monitor], Performance.get_monitor(monitor), units.get(monitor, ""))
 	if custom_monitors:
-		for monitor: StringName in Performance.get_custom_monitor_names():
-			var value: Variant = Performance.get_custom_monitor(monitor)
+		var names := Performance.get_custom_monitor_names()
+		# Godot's own Performance.MonitorType, from the version that has it:
+		# memory (1) is in bytes and time (2) in seconds. Quantities and
+		# percentages (a fraction of one) have no unit.
+		var types := PackedInt32Array()
+		if _custom_types:
+			types = Performance.call(&"get_custom_monitor_types")
+		for index in names.size():
+			var value: Variant = Performance.get_custom_monitor(names[index])
 			if typeof(value) == TYPE_INT or typeof(value) == TYPE_FLOAT:
-				_trace.counter("custom.%s" % monitor, value)
+				var type := types[index] if index < types.size() else 0
+				var unit := "bytes" if type == 1 else "s" if type == 2 else ""
+				_trace.counter("custom.%s" % names[index], value, unit)
 	if render_times and is_inside_tree():
 		var viewport := get_tree().root.get_viewport_rid()
 		_trace.counter(
-			"godot.render_cpu_ms", RenderingServer.viewport_get_measured_render_time_cpu(viewport)
+			"godot.render_cpu_ms",
+			RenderingServer.viewport_get_measured_render_time_cpu(viewport),
+			"ms"
 		)
 		_trace.counter(
-			"godot.render_gpu_ms", RenderingServer.viewport_get_measured_render_time_gpu(viewport)
+			"godot.render_gpu_ms",
+			RenderingServer.viewport_get_measured_render_time_gpu(viewport),
+			"ms"
 		)
-		_trace.counter("godot.frame_setup_cpu_ms", RenderingServer.get_frame_setup_time_cpu())
+		_trace.counter("godot.frame_setup_cpu_ms", RenderingServer.get_frame_setup_time_cpu(), "ms")
 
 
 func _measure_render_times() -> void:

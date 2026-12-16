@@ -119,6 +119,19 @@ grep -q "^stress test: ok" "$WORK/stress.log"
 TRACE_PROCESSOR="$TOOLS/trace_processor_shell" "$PYTHON" "$REPO_ROOT/scripts/summarize.py" \
 	"$USER_DIR/odd.perfetto-trace" >"$WORK/odd_summary.log"
 
+echo "== values at the edges, threads that come and go, restarts, a buffer that fills"
+"$GODOT_BIN" --headless --path "$REPO_ROOT" --script res://tests/encoding_game.gd 2>&1 | tee "$WORK/encoding.log"
+grep -q "^encoding test: ok" "$WORK/encoding.log"
+"$PYTHON" "$REPO_ROOT/tests/expect.py" "$TOOLS/trace_processor_shell" "$USER_DIR/encoding.perfetto-trace" --encoding
+for n in 0 1 2; do
+	"$PYTHON" "$REPO_ROOT/tests/expect.py" "$TOOLS/trace_processor_shell" "$USER_DIR/restart_$n.perfetto-trace" --restart "$n"
+done
+# 800 KB in about a second into a 64 KiB buffer. A ring keeps the newest of
+# it; a stream must keep all of it (it once kept only the last 3,000 or so).
+"$PYTHON" "$REPO_ROOT/tests/expect.py" "$TOOLS/trace_processor_shell" "$USER_DIR/filled.perfetto-trace" --filled
+"$PYTHON" "$REPO_ROOT/tests/expect.py" "$TOOLS/trace_processor_shell" "$USER_DIR/filled_streamed.perfetto-trace" \
+	--filled-all
+
 echo "== a full disk fails the stop"
 # A 64 KiB tmpfs: in a user namespace of its own where the kernel allows
 # mounting one there, else through sudo where that needs no password (CI).

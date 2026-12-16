@@ -5,6 +5,7 @@
 #include "perfetto_trace.h"
 
 #include "trace_categories.h"
+#include "trace_tracks.h"
 
 #include <godot_cpp/classes/engine_debugger.hpp>
 #include <godot_cpp/classes/engine.hpp>
@@ -51,20 +52,8 @@ constexpr int64_t MIN_BUFFER_KB = 64;
 constexpr int64_t MAX_BUFFER_KB = 1024 * 1024;
 constexpr int64_t DEFAULT_BUFFER_KB = 16384;
 constexpr int64_t DEBUGGER_CHUNK_BYTES = 256 * 1024;
-// How often each thread writes its event names and track descriptions again;
-// see incremental_state_period_ms().
-constexpr int64_t MAX_INCREMENTAL_STATE_PERIOD_MS = 1000;
-constexpr int64_t MIN_INCREMENTAL_STATE_PERIOD_MS = 10;
-constexpr uint32_t STREAMING_WRITE_PERIOD_MS = 1000;
-
-// The descriptions must be written again before the ring buffer wraps, or a
-// reader drops every event the thread recorded since: a 1 MiB buffer at 100k
-// events a second wrapped in about 0.25 s, so a 1 s period left traces empty.
-// An eighth of a millisecond per KiB keeps up with about 8 MB/s of events.
-uint32_t incremental_state_period_ms(int64_t p_buffer_kb) {
-	return static_cast<uint32_t>(std::clamp<int64_t>(p_buffer_kb / 8, MIN_INCREMENTAL_STATE_PERIOD_MS, MAX_INCREMENTAL_STATE_PERIOD_MS));
-}
-
+// How long a streamed recording's flush of every thread's events may take.
+constexpr uint32_t STREAMING_FLUSH_TIMEOUT_MS = 1000;
 #if defined(__ANDROID__) || defined(__linux__)
 constexpr bool SYSTEM_BACKEND = true;
 #else
@@ -107,33 +96,6 @@ void add_args(perfetto::EventContext &p_ctx, const Dictionary &p_args) {
 			} break;
 		}
 	}
-}
-
-/// The process-wide track `p_track`, told apart from others of that name by
-/// `p_id`.
-perfetto::NamedTrack named_track(const CharString &p_track, int64_t p_id) {
-	return perfetto::NamedTrack(dynamic(p_track), static_cast<uint64_t>(p_id));
-}
-
-/// The process-wide counter track `p_name`, its values in `p_unit`. The
-/// three units Perfetto has a name for are written as that name; any other
-/// is written as text. The track is the same one whatever the unit: only
-/// its name tells tracks apart, as for a counter with none.
-perfetto::CounterTrack counter_track(const CharString &p_name, const CharString &p_unit) {
-	using Unit = perfetto::CounterTrack::Unit;
-	const perfetto::CounterTrack track(dynamic(p_name));
-	const char *unit = p_unit.get_data();
-	if (std::strcmp(unit, "ns") == 0) {
-		return track.set_unit(Unit::UNIT_TIME_NS);
-	}
-	if (std::strcmp(unit, "bytes") == 0) {
-		return track.set_unit(Unit::UNIT_SIZE_BYTES);
-	}
-	if (std::strcmp(unit, "count") == 0) {
-		return track.set_unit(Unit::UNIT_COUNT);
-	}
-	// Read when the event writes the track's description, before p_unit goes.
-	return track.set_unit_name(unit);
 }
 
 /// Opens `p_path`, a Godot path, to write a trace into: -1 if it cannot, with
@@ -209,14 +171,16 @@ void print_write_error(const String &p_path) {
 
 } // namespace
 
-/// Writes a streamed recording to its file every second. The SDK can do that
+/// Writes a streamed recording to its file every `p_period_ms`, before its
+/// ring buffer can wrap: at a fixed second a 64 KiB buffer kept only the last
+/// tenth of a 2 MB/s burst, the rest overwritten unread. The SDK can do that
 /// itself (TraceConfig::write_into_file), but drops its write errors: a short
 /// write, a failed one, the sync and the close. A full disk then left a file
 /// cut short that stop_recording() called a good trace.
 class StreamWriter {
 public:
-	StreamWriter(perfetto::TracingSession &p_session, int p_fd) :
-			session(p_session), fd(p_fd), thread([this] { run(); }) {}
+	StreamWriter(perfetto::TracingSession &p_session, int p_fd, uint32_t p_period_ms) :
+			session(p_session), fd(p_fd), period_ms(p_period_ms), thread([this] { run(); }) {}
 	StreamWriter(const StreamWriter &) = delete;
 	StreamWriter &operator=(const StreamWriter &) = delete;
 	~StreamWriter() {
@@ -251,10 +215,10 @@ public:
 private:
 	void run() {
 		std::unique_lock<std::mutex> lock(mutex);
-		while (!wake.wait_for(lock, std::chrono::milliseconds(STREAMING_WRITE_PERIOD_MS), [this] { return stopping; })) {
+		while (!wake.wait_for(lock, std::chrono::milliseconds(period_ms), [this] { return stopping; })) {
 			lock.unlock();
 			// Events still in a thread's chunk reach the buffer only on a flush.
-			session.FlushBlocking(STREAMING_WRITE_PERIOD_MS);
+			session.FlushBlocking(STREAMING_FLUSH_TIMEOUT_MS);
 			write_buffer();
 			lock.lock();
 		}
@@ -277,6 +241,7 @@ private:
 
 	perfetto::TracingSession &session;
 	int fd;
+	const uint32_t period_ms;
 	bool written = true;
 	std::mutex mutex;
 	std::condition_variable wake;
@@ -345,9 +310,9 @@ void shutdown_tracing() {
 		const CharString gp_track = (m_track).utf8(); \
 		const CharString gp_name = (m_name).utf8(); \
 		if ((m_args).is_empty() && pending_flow == 0) { \
-			TRACE_EVENT_BEGIN(m_category, dynamic(gp_name), named_track(gp_track, m_id)); \
+			TRACE_EVENT_BEGIN(m_category, dynamic(gp_name), named_track(dynamic(gp_track), m_id)); \
 		} else { \
-			TRACE_EVENT_BEGIN(m_category, dynamic(gp_name), named_track(gp_track, m_id), \
+			TRACE_EVENT_BEGIN(m_category, dynamic(gp_name), named_track(dynamic(gp_track), m_id), \
 					[&m_args](perfetto::EventContext p_ctx) { add_args(p_ctx, m_args); }); \
 		} \
 		pending_flow = 0; \
@@ -358,9 +323,9 @@ void shutdown_tracing() {
 		const CharString gp_track = (m_track).utf8(); \
 		const CharString gp_name = (m_name).utf8(); \
 		if ((m_args).is_empty() && pending_flow == 0) { \
-			TRACE_EVENT_INSTANT(m_category, dynamic(gp_name), named_track(gp_track, m_id)); \
+			TRACE_EVENT_INSTANT(m_category, dynamic(gp_name), named_track(dynamic(gp_track), m_id)); \
 		} else { \
-			TRACE_EVENT_INSTANT(m_category, dynamic(gp_name), named_track(gp_track, m_id), \
+			TRACE_EVENT_INSTANT(m_category, dynamic(gp_name), named_track(dynamic(gp_track), m_id), \
 					[&m_args](perfetto::EventContext p_ctx) { add_args(p_ctx, m_args); }); \
 		} \
 		pending_flow = 0; \
@@ -369,18 +334,14 @@ void shutdown_tracing() {
 #define GP_END_ON(m_category, m_track, m_id) \
 	do { \
 		const CharString gp_track = (m_track).utf8(); \
-		TRACE_EVENT_END(m_category, named_track(gp_track, m_id)); \
+		TRACE_EVENT_END(m_category, named_track(dynamic(gp_track), m_id)); \
 	} while (false)
 
 #define GP_COUNTER(m_category, m_name, m_value, m_unit) \
 	do { \
 		const CharString gp_name = (m_name).utf8(); \
-		if ((m_unit).is_empty()) { \
-			TRACE_COUNTER(m_category, perfetto::CounterTrack(dynamic(gp_name)), m_value); \
-		} else { \
-			const CharString gp_unit = (m_unit).utf8(); \
-			TRACE_COUNTER(m_category, counter_track(gp_name, gp_unit), m_value); \
-		} \
+		const CharString gp_unit = (m_unit).utf8(); \
+		TRACE_COUNTER(m_category, counter_track(dynamic(gp_name), gp_unit.get_data()), m_value); \
 	} while (false)
 // NOLINTEND(cppcoreguidelines-macro-usage)
 
@@ -665,7 +626,8 @@ Error PerfettoTrace::start_session(const String &p_path, int64_t p_buffer_kb, co
 	// A ring buffer overwrites its oldest data, which is where each thread
 	// first wrote its event names and track descriptions. Without those the
 	// newer events cannot be read, so have them written again regularly.
-	config.mutable_incremental_state_config()->set_clear_period_ms(incremental_state_period_ms(p_buffer_kb));
+	const uint32_t period_ms = incremental_state_period_ms(p_buffer_kb);
+	config.mutable_incremental_state_config()->set_clear_period_ms(period_ms);
 	auto *source = config.add_data_sources()->mutable_config();
 	source->set_name("track_event");
 	perfetto::protos::gen::TrackEventConfig track_events;
@@ -686,7 +648,9 @@ Error PerfettoTrace::start_session(const String &p_path, int64_t p_buffer_kb, co
 	session->StartBlocking();
 	recording_path = p_path;
 	if (fd >= 0) {
-		stream = std::make_unique<StreamWriter>(*session, fd);
+		// Emptied as often as the names are written again: the same rate,
+		// about 8 MB/s, that a ring buffer of this size keeps up with.
+		stream = std::make_unique<StreamWriter>(*session, fd, period_ms);
 	}
 
 	// Name the process's track after the project, not the engine binary.

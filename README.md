@@ -256,8 +256,9 @@ viewer drops them. At 100,000 events a second, 1 MiB is enough. This trace
 holds the game's events only.
 
 For a session too long for any buffer, pass `true` as a fourth argument,
-`streaming`: the buffer is written to the file every second, the trace holds
-everything, and what was written survives a crash.
+`streaming`: the buffer is emptied into the file on that same period, the
+trace holds everything up to about 8 MB of events a second, and what was
+written survives a crash.
 
 `stop_recording()` returns `OK` only when all of the trace was written,
 synced and closed without an error (on macOS the sync reports errors but does
@@ -476,7 +477,12 @@ recording limited to one category, a streamed one (in its file before the
 stop), one left running when the game quits, one asked for on the command
 line, and that `scripts/summarize.py` reads the trace. On Linux, recordings
 to a 64 KiB tmpfs (in a user namespace, or through passwordless `sudo`) must
-fail their stop, streamed or not.
+fail their stop, streamed or not. A game of edge cases checks counter values
+at the limits of a double (NaN, infinities), named-track ids at the limits of
+an int, flows handed to threads that start and end, recordings started three
+times in a row that each read on their own, and 800 KB sent in about a second
+to a 64 KiB buffer: as a ring the newest events read, streamed every one of
+them is in the file.
 
 A game that runs real frames checks what the autoload adds by itself (frame
 slices, physics ticks, a custom monitor, a warning as an instant on Godot 4.5
@@ -498,6 +504,12 @@ origin, one file, stops after serving it).
 CI runs both on Linux (Godot 4.4.1, 4.7.2 and 4.8) and the first on Windows and
 macOS (4.8): the second needs Perfetto's Linux tracing service. Nobody has
 used the Windows or macOS library outside CI.
+
+`scripts/fuzz.sh` builds `tests/fuzz/track_event_fuzz.cpp` with clang,
+libFuzzer, ASan and UBSan, and runs it: the SDK calls the library makes, with
+fuzzed names, ids, units, values, flows and arguments, recorded in one or two
+sessions, and each trace decoded again must hold exactly those events. Pass
+libFuzzer's own options after `--`, e.g. `-- -max_total_time=180 -jobs=4`.
 
 By hand, on a Pixel 10 (Android 17, stock Godot 4.7.2 template): a system
 trace recorded with `scripts/record_android.sh` held the demo's slices and

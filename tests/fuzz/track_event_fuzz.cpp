@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: MIT
 
 // libFuzzer target for what PerfettoTrace writes: slices, instants, events on
-// named tracks, counters with units, flows and arguments, with fuzzed names,
+// named tracks, counters with units, flows and arguments (on ends too), with fuzzed names,
 // ids and values, recorded by the SDK in one or two in-process sessions. Each
 // trace is decoded again and must hold exactly those events: names byte for
 // byte, counter values bit for bit (NaN and infinities too), each event on the
@@ -89,11 +89,8 @@ struct Recorded {
 	std::map<uint64_t, TrackInfo> tracks;
 };
 
-/// What PerfettoTrace's add_args() writes, from fuzzed arguments.
-void write_args(perfetto::EventContext &p_ctx, uint64_t p_flow, const std::vector<Arg> &p_args) {
-	if (p_flow != 0) {
-		perfetto::Flow::ProcessScoped(p_flow)(p_ctx);
-	}
+/// What PerfettoTrace's add_annotations() writes, from fuzzed arguments.
+void write_annotations(perfetto::EventContext &p_ctx, const std::vector<Arg> &p_args) {
 	for (const Arg &arg : p_args) {
 		auto *annotation = p_ctx.event()->add_debug_annotations();
 		annotation->set_name(arg.name.data(), arg.name.size());
@@ -113,6 +110,31 @@ void write_args(perfetto::EventContext &p_ctx, uint64_t p_flow, const std::vecto
 		}
 	}
 }
+
+/// What PerfettoTrace's add_args() writes: the flow, then the arguments.
+void write_args(perfetto::EventContext &p_ctx, uint64_t p_flow, const std::vector<Arg> &p_args) {
+	if (p_flow != 0) {
+		perfetto::Flow::ProcessScoped(p_flow)(p_ctx);
+	}
+	write_annotations(p_ctx, p_args);
+}
+
+// The bodies of GP_END and GP_END_ON: arguments but never a flow, which stays
+// pending for the next slice begun.
+#define FUZZ_END(m_category, m_on_track, m_track, m_id, m_args) \
+	do { \
+		const std::vector<Arg> &fuzz_args = (m_args); \
+		const auto fuzz_lambda = [&](perfetto::EventContext p_ctx) { write_annotations(p_ctx, fuzz_args); }; \
+		if (m_on_track && fuzz_args.empty()) { \
+			TRACE_EVENT_END(m_category, godot_perfetto::named_track(dynamic(m_track), m_id)); \
+		} else if (m_on_track) { \
+			TRACE_EVENT_END(m_category, godot_perfetto::named_track(dynamic(m_track), m_id), fuzz_lambda); \
+		} else if (fuzz_args.empty()) { \
+			TRACE_EVENT_END(m_category); \
+		} else { \
+			TRACE_EVENT_END(m_category, fuzz_lambda); \
+		} \
+	} while (false)
 
 std::vector<Arg> consume_args(FuzzedDataProvider &p_data) {
 	std::vector<Arg> args;
@@ -231,28 +253,26 @@ Recorded run_ops(FuzzedDataProvider &p_data, int p_ops) {
 				event.args = args;
 				recorded.events.push_back(event);
 			} break;
-			case 4: { // end, or end_on
+			case 4: { // end, or end_on, with or without arguments
 				const bool on_track = p_data.ConsumeBool();
 				const std::string track = p_data.ConsumeRandomLengthString(64);
 				const int64_t id = p_data.ConsumeIntegral<int64_t>();
+				const std::vector<Arg> args = consume_args(p_data);
 				if (!enabled) {
 					break;
 				}
 				event.type = TrackEvent::TYPE_SLICE_END;
 				event.name.clear();
+				event.args = args;
 				if (on_track) {
 					const uint64_t uuid = godot_perfetto::named_track(dynamic(track), id).uuid;
 					event.track = uuid;
 					note_track(uuid, track, false, "");
-					if (which == 0) {
-						TRACE_EVENT_END("game", godot_perfetto::named_track(dynamic(track), id));
-					} else {
-						TRACE_EVENT_END(dyn, godot_perfetto::named_track(dynamic(track), id));
-					}
-				} else if (which == 0) {
-					TRACE_EVENT_END("game");
+				}
+				if (which == 0) {
+					FUZZ_END("game", on_track, track, id, args);
 				} else {
-					TRACE_EVENT_END(dyn);
+					FUZZ_END(dyn, on_track, track, id, args);
 				}
 				recorded.events.push_back(event);
 			} break;

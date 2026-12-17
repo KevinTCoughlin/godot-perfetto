@@ -38,6 +38,15 @@ from slice s join args a using (arg_set_id)
 where s.category = 'game' and a.key like 'debug.%'
 order by s.ts, a.key;
 """
+# Arguments given to end(), end_on() and a scope's close(), in any category:
+# the trace processor adds them to the slice that each one closes.
+END_ARGS = """
+select s.name, s.category, a.key, a.display_value
+from slice s join args a using (arg_set_id)
+where a.key in ('debug.spawned', 'debug.reason', 'debug.bytes', 'debug.ok', 'debug.steps', 'debug.found',
+  'debug.ended_via', 'debug.via', 'debug.chunks', 'debug.agents')
+order by s.ts, a.key;
+"""
 TRACK_SLICES = """
 select s.name, pt.name as track, s.depth, s.dur
 from slice s join process_track pt on s.track_id = pt.id
@@ -283,7 +292,7 @@ def main() -> int:
         check("process name", sorted({s["process"] for s in slices}), [process])
 
     args = query(shell, trace, ARGS)
-    frame0 = [(a["key"], a["value_type"], a["display_value"]) for a in args if a["name"] == "frame"][:4]
+    frame0 = [(a["key"], a["value_type"], a["display_value"]) for a in args if a["name"] == "frame"][:5]
     check(
         "the scopes' arguments",
         [(a["key"], a["display_value"]) for a in args if a["name"] == "scoped"],
@@ -297,7 +306,21 @@ def main() -> int:
             ("debug.label", "string", "tést"),
             ("debug.paused", "bool", "false"),
             ("debug.scale", "real", "1.5"),
+            ("debug.spawned", "int", "0"),
         ],
+    )
+    # What end() added sits beside what begin() gave, on the slice it closed;
+    # a second close() of a scope adds nothing.
+    check(
+        "arguments given at the end (slice, category, key, value)",
+        [(a["name"], a["category"], a["key"], a["display_value"]) for a in query(shell, trace, END_ARGS)],
+        [("frame", "game", "debug.spawned", str(2 * i)) for i in range(3)]
+        + [("closed_early", "game", "debug.reason", "done")]
+        + [("level_1", "game", "debug.bytes", "4096"), ("level_1", "game", "debug.chunks", "4")]
+        + [("b.pck", "game", "debug.ok", "false")]
+        + [("plan", "ai", "debug.agents", "3"), ("plan", "ai", "debug.steps", "5")]
+        + [("request", "ai", "debug.found", "true")]
+        + [("portable", "game", "debug.ended_via", "autoload"), ("portable", "game", "debug.via", "autoload")],
     )
     check(
         "the instant's argument",

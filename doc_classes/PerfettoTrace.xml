@@ -62,16 +62,23 @@
 		</method>
 		<method name="end">
 			<return type="void" />
+			<param index="0" name="args" type="Dictionary" default="{}" />
 			<description>
-				Closes the calling thread's innermost open slice.
+				Closes the calling thread's innermost open slice. [param args] are added to that slice's arguments, beside those [method begin] gave it, for what is known only at the end: a result, a count, whether it hit a cache. They are typed as in [method begin]; a key [method begin] also gave takes the value given here.
+				[codeblock]
+				PerfettoTrace.begin("find_path", {"from": start})
+				var path := find_path(start, goal)
+				PerfettoTrace.end({"steps": path.size(), "found": not path.is_empty()})
+				[/codeblock]
 			</description>
 		</method>
 		<method name="end_on">
 			<return type="void" />
 			<param index="0" name="track" type="String" />
 			<param index="1" name="id" type="int" default="0" />
+			<param index="2" name="args" type="Dictionary" default="{}" />
 			<description>
-				Closes the innermost open slice of the track [param track] with that [param id].
+				Closes the innermost open slice of the track [param track] with that [param id], adding [param args] to its arguments as [method end] does.
 			</description>
 		</method>
 		<method name="flow">

@@ -65,7 +65,8 @@ func _run() -> void:
 		OS.delay_usec(200)
 		trace.end()
 		trace.counter("enemies", 10 + frame)
-		trace.end()
+		# Known only at the end: added to the slice's own arguments.
+		trace.end({"spawned": frame * 2})
 	trace.instant("checkpoint", {"gate": 2})
 	# Counters with units: Perfetto's three by their own name, others as text.
 	trace.counter("wait", 1500, "ns")
@@ -87,22 +88,22 @@ func _run() -> void:
 	_scoped(trace, false)
 	var closed: Object = trace.scope("closed_early")
 	_check(closed != null and closed.is_open(), "a scope is open while recording")
-	closed.close()
+	closed.close({"reason": "done"})
 	_check(not closed.is_open(), "a closed scope is not open")
-	closed.close()
+	closed.close({"reason": "twice"})
 	closed = null
 
 	# A slice on a track of its own, opened here and closed by a worker.
 	trace.begin_on("loading", "level_1", {"chunks": 4})
 	trace.instant_on("loading", "chunk_ready", {"index": 0})
 	var loader := Thread.new()
-	loader.start(func() -> void: trace.end_on("loading"))
+	loader.start(func() -> void: trace.end_on("loading", 0, {"bytes": 4096}))
 	loader.wait_to_finish()
 	# Two that overlap, told apart by id.
 	trace.begin_on("download", "a.pck", {}, 1)
 	trace.begin_on("download", "b.pck", {}, 2)
 	trace.end_on("download", 1)
-	trace.end_on("download", 2)
+	trace.end_on("download", 2, {"ok": false})
 
 	# A category of the game's own, with the same events.
 	_check(trace.category("") == null, "a category with no name is refused")
@@ -112,12 +113,12 @@ func _run() -> void:
 	_check(ai.is_enabled(), "the ai category is recorded")
 	ai.begin("plan", {"agents": 3})
 	ai.instant("replan")
-	ai.end()
+	ai.end({"steps": 5})
 	ai.counter("agents", 3)
 	ai.counter("plan_time", 2.5, "ms")
 	_scoped(ai, true)
 	ai.begin_on("pathfinding", "request")
-	ai.end_on("pathfinding")
+	ai.end_on("pathfinding", 0, {"found": true})
 
 	# A flow: the slice that queues a job, joined to the one that runs it on
 	# another thread.
@@ -162,7 +163,9 @@ func _run() -> void:
 	if not system_session:
 		trace.instant("after_recording")
 		trace.begin_on("loading", "after_recording")
-		trace.end_on("loading")
+		trace.end_on("loading", 0, {"dropped": true})
+		trace.begin("after_recording")
+		trace.end({"dropped": true})
 		_check(trace.scope("after_recording") == null, "no scope object with nothing recording")
 	# A second recording starts clean, and takes only the categories it names.
 	_check(
@@ -220,7 +223,7 @@ func _portable(trace: Object) -> void:
 	var portable: Node = script.new()
 	_check(portable.is_available() and portable.is_enabled(), "the autoload finds the library")
 	portable.begin("portable", {"via": "autoload"})
-	portable.end()
+	portable.end({"ended_via": "autoload"})
 	_same_methods("PerfettoTrace", portable, "trace.gd")
 	_same_methods("PerfettoCategory", script.NoCategory.new("x"), "trace.gd's NoCategory")
 
@@ -228,13 +231,13 @@ func _portable(trace: Object) -> void:
 	portable._trace = null
 	_check(not portable.is_available() and not portable.is_enabled(), "no library: not enabled")
 	portable.begin("dropped", {"a": 1})
-	portable.end()
+	portable.end({"a": 2})
 	portable.instant("dropped")
 	portable.counter("dropped", 1.0)
 	portable.counter("dropped", 1.0, "ms")
 	portable.begin_on("dropped", "dropped", {}, 1)
 	portable.instant_on("dropped", "dropped")
-	portable.end_on("dropped", 1)
+	portable.end_on("dropped", 1, {"a": 2})
 	portable.flow(1)
 	_check(portable.scope("dropped") == null, "no library: no scope")
 	_check(portable.start_recording("user://x") == ERR_UNAVAILABLE, "no library: start")
@@ -244,13 +247,13 @@ func _portable(trace: Object) -> void:
 	var none: Object = portable.category("ai")
 	_check(none.get_name() == "ai" and not none.is_enabled(), "no library: a category that is off")
 	none.begin("dropped", {"a": 1})
-	none.end()
+	none.end({"a": 2})
 	none.instant("dropped")
 	none.counter("dropped", 1.0)
 	none.counter("dropped", 1.0, "ms")
 	none.begin_on("dropped", "dropped")
 	none.instant_on("dropped", "dropped")
-	none.end_on("dropped")
+	none.end_on("dropped", 0, {"a": 2})
 	_check(none.scope("dropped") == null, "no library: no scope in a category")
 	portable.free()
 	_check(trace.is_enabled(), "the library itself is untouched")

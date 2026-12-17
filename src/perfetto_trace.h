@@ -39,9 +39,9 @@ public:
 	PerfettoScope() = default;
 	~PerfettoScope() override;
 
-	/// End the slice now, before the object is released. Later calls do
-	/// nothing.
-	void close();
+	/// End the slice now, before the object is released, adding `p_args` to
+	/// its arguments. Later calls do nothing.
+	void close(const godot::Dictionary &p_args = godot::Dictionary());
 	bool is_open() const;
 
 protected:
@@ -69,12 +69,12 @@ public:
 	godot::String get_name() const;
 	bool is_enabled() const;
 	void begin(const godot::String &p_name, const godot::Dictionary &p_args = godot::Dictionary());
-	void end();
+	void end(const godot::Dictionary &p_args = godot::Dictionary());
 	godot::Ref<PerfettoScope> scope(const godot::String &p_name, const godot::Dictionary &p_args = godot::Dictionary());
 	void instant(const godot::String &p_name, const godot::Dictionary &p_args = godot::Dictionary());
 	void counter(const godot::String &p_name, double p_value, const godot::String &p_unit = godot::String());
 	void begin_on(const godot::String &p_track, const godot::String &p_name, const godot::Dictionary &p_args = godot::Dictionary(), int64_t p_id = 0);
-	void end_on(const godot::String &p_track, int64_t p_id = 0);
+	void end_on(const godot::String &p_track, int64_t p_id = 0, const godot::Dictionary &p_args = godot::Dictionary());
 	void instant_on(const godot::String &p_track, const godot::String &p_name, const godot::Dictionary &p_args = godot::Dictionary(), int64_t p_id = 0);
 
 protected:
@@ -118,8 +118,10 @@ public:
 	/// Open a slice on the calling thread. `args` (String keys; bool, int,
 	/// float or anything else as its text) appear as the slice's arguments.
 	void begin(const godot::String &p_name, const godot::Dictionary &p_args = godot::Dictionary());
-	/// Close the calling thread's innermost open slice.
-	void end();
+	/// Close the calling thread's innermost open slice. `args` are added to
+	/// that slice's arguments: for what is known only at its end, such as a
+	/// result or a count.
+	void end(const godot::Dictionary &p_args = godot::Dictionary());
 	/// Open a slice that ends when the returned object is released: keep it in
 	/// a local variable and the slice lasts until the function returns. Null,
 	/// and nothing to release, while no session is recording.
@@ -137,8 +139,9 @@ public:
 	/// It may be closed from any thread. Slices on one track must nest; give
 	/// overlapping ones (two downloads at once) different `p_id`s.
 	void begin_on(const godot::String &p_track, const godot::String &p_name, const godot::Dictionary &p_args = godot::Dictionary(), int64_t p_id = 0);
-	/// Close the innermost open slice of that track.
-	void end_on(const godot::String &p_track, int64_t p_id = 0);
+	/// Close the innermost open slice of that track, adding `p_args` to its
+	/// arguments.
+	void end_on(const godot::String &p_track, int64_t p_id = 0, const godot::Dictionary &p_args = godot::Dictionary());
 	/// A point in time on that track.
 	void instant_on(const godot::String &p_track, const godot::String &p_name, const godot::Dictionary &p_args = godot::Dictionary(), int64_t p_id = 0);
 

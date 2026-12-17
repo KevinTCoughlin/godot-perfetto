@@ -5,6 +5,16 @@ before 1.0 a minor version may change the API.
 
 ## Unreleased
 
+- Slices on a named track with a new `id` each time (a request id, say), or
+  counters with ever new names, made every such event slower for the rest
+  of a system recording whose config never clears incremental state (no
+  `incremental_state_config`, as in `record_android_trace`'s own config).
+  The SDK keeps each track a thread has described in a sorted array, which
+  grew by one entry per id and was moved on each insert: an event took 4 µs
+  at the start and 96 µs after a million ids. A thread now starts its
+  incremental state over once it has described 1,024 tracks, as a session's
+  own periodic clear does, which writes the thread's and those tracks'
+  descriptions again.
 - `end(args)`, `end_on(track, id, args)` and a scope's `close(args)`: a slice
   can be given arguments when it ends, for what is known only then (a result,
   a count, a cache hit), on `PerfettoTrace`, `PerfettoCategory`,

@@ -7,7 +7,7 @@ tests/run_tests.gd.
 
     expect.py TRACE_PROCESSOR_SHELL TRACE [--process NAME | --system | --only NAME:CATEGORY... |
               --wrapped NAME:CATEGORY... | --has NAME:CATEGORY... counter:NAME... unit:NAME=UNIT... |
-              --encoding | --restart N | --filled | --filled-all]
+              --encoding | --restart N | --filled | --filled-all | --tracks]
 
 Exit status 1, with what differed, unless the trace holds exactly the test's
 events: the slices and their nesting, the worker thread's slice on a thread of
@@ -148,6 +148,69 @@ select count(*) as fills, coalesce(min(cast(extract_arg(arg_set_id, 'debug.i') a
 from slice where name = 'fill';
 """
 FILL_EVENTS = 20000
+# tests/tracks_game.gd's trace.
+TRACKS = """
+select (select count(*) from slice s join process_track pt on s.track_id = pt.id
+        where s.name = 'fetch' and pt.name = 'request' and s.dur >= 0) as fetches,
+  (select count(distinct ct.name) from counter c join counter_track ct on c.track_id = ct.id
+   where ct.name like 'sensor_%') as sensors;
+"""
+TRACK_EVENTS = 5000
+COUNTER_TRACKS = 1500
+# A thread may describe 1024 tracks (checked every 64 events) before it
+# starts over: at least this many times in TRACK_EVENTS + COUNTER_TRACKS.
+TRACK_RESETS = 5
+SEQ_INCREMENTAL_STATE_CLEARED = 1
+
+
+def varint(data: bytes, at: int) -> tuple[int, int]:
+    value = shift = 0
+    while True:
+        byte = data[at]
+        at += 1
+        value |= (byte & 0x7F) << shift
+        shift += 7
+        if not byte & 0x80:
+            return value, at
+
+
+def fields(data: bytes):
+    """(field number, wire type, value) of each field of one protobuf message."""
+    at = 0
+    while at < len(data):
+        key, at = varint(data, at)
+        number, wire = key >> 3, key & 7
+        if wire == 0:
+            value, at = varint(data, at)
+        elif wire == 1:
+            value, at = data[at : at + 8], at + 8
+        elif wire == 2:
+            size, at = varint(data, at)
+            value, at = data[at : at + size], at + size
+        elif wire == 5:
+            value, at = data[at : at + 4], at + 4
+        else:
+            raise ValueError(f"wire type {wire}")
+        yield number, wire, value
+
+
+def incremental_resets(trace: str) -> dict[int, int]:
+    """How many packets of each sequence say its incremental state was cleared."""
+    with open(trace, "rb") as f:
+        data = f.read()
+    resets: dict[int, int] = {}
+    for number, wire, packet in fields(data):
+        if number != 1 or wire != 2:
+            continue
+        sequence = flags = 0
+        for field, _, value in fields(packet):
+            if field == 10:
+                sequence = value
+            elif field == 13:
+                flags = value
+        if flags & SEQ_INCREMENTAL_STATE_CLEARED:
+            resets[sequence] = resets.get(sequence, 0) + 1
+    return resets
 
 
 def main() -> int:
@@ -249,6 +312,15 @@ def main() -> int:
         else:
             check("the ring buffer wrapped", int(query(shell, trace, WRAPPED)[0]["chunks"]) > 0, True)
         return finish(f"trace ok: {fills} of {FILL_EVENTS} events, the last {last}")
+
+    if option == "--tracks":
+        # A track per id and a counter per name, more than a thread may
+        # describe: every event still reads, and the thread started over.
+        row = query(shell, trace, TRACKS)[0]
+        check("fetch slices and sensor counters", (int(row["fetches"]), int(row["sensors"])), (TRACK_EVENTS, COUNTER_TRACKS))
+        most = max(incremental_resets(trace).values(), default=0)
+        check(f"a sequence started over at least {TRACK_RESETS} times", most >= TRACK_RESETS, True)
+        return finish(f"trace ok: {TRACK_EVENTS} track slices, {COUNTER_TRACKS} counters, {most} resets")
 
     if option == "--only":
         # A recording of chosen categories, or one written at quit: exactly

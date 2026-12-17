@@ -68,6 +68,39 @@ perfetto::DynamicString dynamic(const CharString &p_utf8) {
 /// instant to be a step of. Zero for none.
 thread_local uint64_t pending_flow = 0;
 
+// How many tracks a thread may describe before it starts its incremental
+// state over, and how many events on named and counter tracks go between
+// checks. The SDK remembers each track a thread has described, in a sorted
+// array, until the session clears incremental state. A system session whose
+// config sets no incremental_state_config (record_android_trace's own
+// default, for one) never does: a track per request id grew that array by
+// one entry per event for the whole recording, and each insert moved it, so
+// events cost 4 us at the start and 96 us after a million ids. Starting over
+// writes the thread's and those tracks' descriptions again, as a session's own
+// periodic clear does.
+constexpr size_t MAX_SEEN_TRACKS = 1024;
+constexpr uint32_t SEEN_TRACKS_CHECK_EVERY = 64;
+thread_local uint32_t track_events_until_check = 0;
+
+/// After an event on a named or counter track: clears the calling thread's
+/// incremental state, in every session, once it has described more than
+/// MAX_SEEN_TRACKS tracks. Never inside an event, where the SDK is still
+/// writing what the event interned.
+void bound_seen_tracks() {
+	if (track_events_until_check > 0) {
+		track_events_until_check--;
+		return;
+	}
+	track_events_until_check = SEEN_TRACKS_CHECK_EVERY;
+	TrackEvent::Trace([](perfetto::internal::TrackEventDataSource::TraceContext p_ctx) {
+		perfetto::internal::TrackEventIncrementalState *state = p_ctx.GetIncrementalState();
+		if (state->seen_tracks.size() > MAX_SEEN_TRACKS) {
+			// What the SDK itself calls when a session asks for a clear.
+			state->Clear();
+		}
+	});
+}
+
 /// The dictionary as the event's debug annotations, shown as its arguments.
 /// On an end event the trace processor adds them to the slice it closes.
 void add_annotations(perfetto::EventContext &p_ctx, const Dictionary &p_args) {
@@ -321,6 +354,7 @@ void shutdown_tracing() {
 					[&m_args](perfetto::EventContext p_ctx) { add_args(p_ctx, m_args); }); \
 		} \
 		pending_flow = 0; \
+		bound_seen_tracks(); \
 	} while (false)
 
 #define GP_INSTANT_ON(m_category, m_track, m_id, m_name, m_args) \
@@ -334,6 +368,7 @@ void shutdown_tracing() {
 					[&m_args](perfetto::EventContext p_ctx) { add_args(p_ctx, m_args); }); \
 		} \
 		pending_flow = 0; \
+		bound_seen_tracks(); \
 	} while (false)
 
 // An end takes no flow: a flow is a step of the next slice begun, not of one
@@ -367,6 +402,7 @@ void shutdown_tracing() {
 		const CharString gp_name = (m_name).utf8(); \
 		const CharString gp_unit = (m_unit).utf8(); \
 		TRACE_COUNTER(m_category, counter_track(dynamic(gp_name), gp_unit.get_data()), m_value); \
+		bound_seen_tracks(); \
 	} while (false)
 // NOLINTEND(cppcoreguidelines-macro-usage)
 

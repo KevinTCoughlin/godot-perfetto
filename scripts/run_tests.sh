@@ -132,6 +132,11 @@ done
 "$PYTHON" "$REPO_ROOT/tests/expect.py" "$TOOLS/trace_processor_shell" "$USER_DIR/filled_streamed.perfetto-trace" \
 	--filled-all
 
+echo "== more tracks than a thread may describe before it starts over"
+"$GODOT_BIN" --headless --path "$REPO_ROOT" --script res://tests/tracks_game.gd 2>&1 | tee "$WORK/tracks.log"
+grep -q "^tracks test: ok" "$WORK/tracks.log"
+"$PYTHON" "$REPO_ROOT/tests/expect.py" "$TOOLS/trace_processor_shell" "$USER_DIR/tracks.perfetto-trace" --tracks
+
 echo "== a full disk fails the stop"
 # A 64 KiB tmpfs: in a user namespace of its own where the kernel allows
 # mounting one there, else through sudo where that needs no password (CI).

@@ -506,7 +506,10 @@ at the limits of a double (NaN, infinities), named-track ids at the limits of
 an int, flows handed to threads that start and end, recordings started three
 times in a row that each read on their own, and 800 KB sent in about a second
 to a 64 KiB buffer: as a ring the newest events read, streamed every one of
-them is in the file.
+them is in the file. Another puts 5,000 slices on tracks with new ids and
+1,500 counters with new names into one second: its thread must start its
+incremental state over at least five times, and every slice and counter
+must still read.
 
 A game that runs real frames checks what the autoload adds by itself (frame
 slices, physics ticks, a custom monitor, a warning as an instant on Godot 4.5

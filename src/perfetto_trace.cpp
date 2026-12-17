@@ -337,9 +337,13 @@ void shutdown_tracing() {
 	} while (false)
 
 // An end takes no flow: a flow is a step of the next slice begun, not of one
-// that ends.
+// that ends. The category is checked first so that no session costs no call
+// into the engine for the arguments.
 #define GP_END(m_category, m_args) \
 	do { \
+		if (!TRACE_EVENT_CATEGORY_ENABLED(m_category)) { \
+			break; \
+		} \
 		if ((m_args).is_empty()) { \
 			TRACE_EVENT_END(m_category); \
 		} else { \

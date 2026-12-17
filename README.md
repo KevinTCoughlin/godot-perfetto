@@ -417,12 +417,15 @@ S24 (the range of three).
 | No session, as one `scope()` | 150 to 350 | 190 | 310 to 380 |
 | Recording | 400 to 850 | 710 | 970 to 1040 |
 | Recording, with two arguments | 900 to 1650 | 2050 | 2670 to 2740 |
-| Recording, with two arguments to `end()` | ENDARGS_ON | | |
+| Recording, with two arguments to `end()` | 920 to 950 | not measured | not measured |
 | Recording, as one `scope()` | 750 to 1100 | 1360 | 1820 to 1920 |
 | Recording, `begin_on()` + `end_on()` | 600 to 900 | 1280 | 1700 to 1770 |
 | Recording, in a named category | 450 to 700 | 780 | 1100 to 1210 |
 
-Most of the no-session cost is the GDScript calls themselves. Tens or
+Most of the no-session cost is the GDScript calls themselves. A dictionary
+written in the call is built before the call, recording or not: two arguments
+to `end()` with no session cost about 370 ns. Check `is_enabled()` first
+where that matters. Tens or
 hundreds of slices a frame are fine; one per entity in a loop of thousands is
 not.
 

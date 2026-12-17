@@ -48,14 +48,16 @@
 		</method>
 		<method name="end">
 			<return type="void" />
+			<param index="0" name="args" type="Dictionary" default="{}" />
 			<description>
-				Closes the calling thread's innermost open slice of this category.
+				Closes the calling thread's innermost open slice of this category, adding [param args] to its arguments as [method PerfettoTrace.end] does.
 			</description>
 		</method>
 		<method name="end_on">
 			<return type="void" />
 			<param index="0" name="track" type="String" />
 			<param index="1" name="id" type="int" default="0" />
+			<param index="2" name="args" type="Dictionary" default="{}" />
 			<description>
 				As [method PerfettoTrace.end_on], in this category.
 			</description>

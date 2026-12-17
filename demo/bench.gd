@@ -19,6 +19,9 @@ static func run(trace: Object, n: int) -> PackedStringArray:
 	var pair_args := func() -> void:
 		trace.begin("slice", {"index": 1, "scale": 1.5})
 		trace.end()
+	var pair_end_args := func() -> void:
+		trace.begin("slice")
+		trace.end({"index": 1, "scale": 1.5})
 	var scope := func() -> void: var _scope: Object = trace.scope("slice")
 	var on_track := func() -> void:
 		trace.begin_on("track", "slice")
@@ -29,10 +32,12 @@ static func run(trace: Object, n: int) -> PackedStringArray:
 
 	var empty := _time(func() -> void: pass, n)
 	var off := _time(pair, n) - empty
+	var off_end_args := _time(pair_end_args, n) - empty
 	var off_scope := _time(scope, n) - empty
 	trace.start_recording("user://bench.perfetto-trace", 65536)
 	var on := _time(pair, n) - empty
 	var on_args := _time(pair_args, n) - empty
+	var on_end_args := _time(pair_end_args, n) - empty
 	var on_scope := _time(scope, n) - empty
 	var on_on_track := _time(on_track, n) - empty
 	var on_category := _time(in_category, n) - empty
@@ -41,9 +46,11 @@ static func run(trace: Object, n: int) -> PackedStringArray:
 	return PackedStringArray(
 		[
 			"begin+end, no session: %.0f ns" % off,
+			"begin+end with two arguments at the end, no session: %.0f ns" % off_end_args,
 			"scope, no session: %.0f ns" % off_scope,
 			"begin+end, recording: %.0f ns" % on,
 			"begin+end with two arguments, recording: %.0f ns" % on_args,
+			"begin+end with two arguments at the end, recording: %.0f ns" % on_end_args,
 			"scope, recording: %.0f ns" % on_scope,
 			"begin_on+end_on, recording: %.0f ns" % on_on_track,
 			"named category begin+end, recording: %.0f ns" % on_category,

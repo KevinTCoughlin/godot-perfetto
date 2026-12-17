@@ -20,8 +20,9 @@
 	<methods>
 		<method name="close">
 			<return type="void" />
+			<param index="0" name="args" type="Dictionary" default="{}" />
 			<description>
-				Ends the slice now, before the object is released. Calling it again does nothing.
+				Ends the slice now, before the object is released, adding [param args] to its arguments as [method PerfettoTrace.end] does. Calling it again does nothing, and its [param args] are dropped. A scope released without [method close] ends with no more arguments.
 			</description>
 		</method>
 		<method name="is_open" qualifiers="const">

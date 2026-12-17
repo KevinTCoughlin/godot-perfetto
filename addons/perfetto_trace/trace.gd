@@ -30,7 +30,7 @@ class NoCategory:
 	func begin(_name_of_slice: String, _args: Dictionary = {}) -> void:
 		pass
 
-	func end() -> void:
+	func end(_args: Dictionary = {}) -> void:
 		pass
 
 	func scope(_name_of_slice: String, _args: Dictionary = {}) -> RefCounted:
@@ -45,7 +45,7 @@ class NoCategory:
 	func begin_on(_track: String, _name_of_slice: String, _args: Dictionary = {}, _id := 0) -> void:
 		pass
 
-	func end_on(_track: String, _id := 0) -> void:
+	func end_on(_track: String, _id := 0, _args: Dictionary = {}) -> void:
 		pass
 
 	func instant_on(
@@ -158,9 +158,10 @@ func begin(name_of_slice: String, args: Dictionary = {}) -> void:
 		_trace.begin(name_of_slice, args)
 
 
-func end() -> void:
+## `args` are added to the slice it closes.
+func end(args: Dictionary = {}) -> void:
 	if _trace:
-		_trace.end()
+		_trace.end(args)
 
 
 ## Null where there is no library, as it is while nothing records.
@@ -183,9 +184,9 @@ func begin_on(track: String, name_of_slice: String, args: Dictionary = {}, id :=
 		_trace.begin_on(track, name_of_slice, args, id)
 
 
-func end_on(track: String, id := 0) -> void:
+func end_on(track: String, id := 0, args: Dictionary = {}) -> void:
 	if _trace:
-		_trace.end_on(track, id)
+		_trace.end_on(track, id, args)
 
 
 func instant_on(track: String, name_of_instant: String, args: Dictionary = {}, id := 0) -> void:

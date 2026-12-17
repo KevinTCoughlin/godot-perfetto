@@ -5,6 +5,12 @@ before 1.0 a minor version may change the API.
 
 ## Unreleased
 
+- `end(args)`, `end_on(track, id, args)` and a scope's `close(args)`: a slice
+  can be given arguments when it ends, for what is known only then (a result,
+  a count, a cache hit), on `PerfettoTrace`, `PerfettoCategory`,
+  `PerfettoScope` and the `Trace` autoload. A viewer shows them among the
+  slice's arguments, beside those `begin()` gave; a key given to both shows
+  the value given at the end. Calls without them are written as before.
 - A streamed recording (`streaming`) lost events whenever more than its
   buffer arrived within a second: the buffer was written to the file once a
   second and the ring overwrote the rest unread, so a 64 KiB stream of a

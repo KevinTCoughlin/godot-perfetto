@@ -93,12 +93,12 @@ Every method may be called from any thread. The editor's help (F1,
 | Method | What it does |
 | --- | --- |
 | `begin(name, args = {})` | Opens a slice on the calling thread. `args` show as the slice's arguments: bool, int and float keep their type, anything else is its text. |
-| `end()` | Closes the calling thread's innermost open slice. |
+| `end(args = {})` | Closes the calling thread's innermost open slice, adding `args` to its arguments (see [Arguments at the end](#arguments-at-the-end)). |
 | `scope(name, args = {})` | Opens a slice and returns a `PerfettoScope` that closes it when released: hold it in a local and the slice ends when the function returns, early returns included. Null, with nothing allocated, while no session is recording. |
 | `instant(name, args = {})` | A point in time on the calling thread. |
 | `counter(name, value, unit = "")` | A sample of the process-wide counter track `name`, its values in `unit` (see [Counter units](#counter-units)). |
 | `begin_on(track, name, args = {}, id = 0)` | Opens a slice on the named track `track`, not on a thread: for work that spans frames or threads (a level load, a request, a match). |
-| `end_on(track, id = 0)` | Closes that track's innermost open slice, from any thread. |
+| `end_on(track, id = 0, args = {})` | Closes that track's innermost open slice, from any thread, adding `args` to its arguments. |
 | `instant_on(track, name, args = {}, id = 0)` | A point in time on that track. |
 | `is_enabled()` | Whether any session is recording `game` now. Check it before building an expensive name or `args`. |
 | `category(name)` | A `PerfettoCategory`: the same event methods, in a category of your own naming. |
@@ -111,6 +111,24 @@ Every method may be called from any thread. The editor's help (F1,
 `begin()` and `end()` pair up per thread. Slices on one named track must
 nest; give ones that overlap (two downloads at once) different `id`s, and each
 gets a track of its own under the same name.
+
+### Arguments at the end
+
+Some of what a slice should say is known only when it ends: how many steps a
+path took, whether a load hit the cache. Give it to `end()`:
+
+```gdscript
+PerfettoTrace.begin("find_path", {"from": start})
+var path := find_path(start, goal)
+PerfettoTrace.end({"steps": path.size(), "found": not path.is_empty()})
+```
+
+The trace keeps them with the end event, and a viewer shows them among the
+slice's own arguments, beside those `begin()` gave, typed the same way. A key
+given to both shows the value given to `end()`. `end_on(track, id, args)`,
+a category's `end(args)` and a scope's `close(args)` take them too; a scope
+released without `close()` ends with none. A flow set with `flow()` is never
+taken by an end: it waits for the next slice or instant begun.
 
 ### Counter units
 
@@ -399,6 +417,7 @@ S24 (the range of three).
 | No session, as one `scope()` | 150 to 350 | 190 | 310 to 380 |
 | Recording | 400 to 850 | 710 | 970 to 1040 |
 | Recording, with two arguments | 900 to 1650 | 2050 | 2670 to 2740 |
+| Recording, with two arguments to `end()` | ENDARGS_ON | | |
 | Recording, as one `scope()` | 750 to 1100 | 1360 | 1820 to 1920 |
 | Recording, `begin_on()` + `end_on()` | 600 to 900 | 1280 | 1700 to 1770 |
 | Recording, in a named category | 450 to 700 | 780 | 1100 to 1210 |
@@ -468,7 +487,9 @@ building the Android library.
 `scripts/run_tests.sh` (needs the `editor` library and Godot on `PATH`, or
 `GODOT=`) records a known set of events twice and checks each trace with
 Perfetto's `trace_processor_shell`: slice names and nesting, a worker
-thread's slice on its own thread, argument types, counter samples and units,
+thread's slice on its own thread, argument types, arguments given at a slice's
+end (by `end()`, `end_on()` from another thread, a category and a scope's
+`close()`), counter samples and units,
 scopes ended by a return, named-track slices closed from another thread, a monitor
 sample, a named category, the `Trace` autoload (that it has every method the
 library binds, and that all of them are harmless with no library). It also checks a flow between two
@@ -507,8 +528,9 @@ used the Windows or macOS library outside CI.
 
 `scripts/fuzz.sh` builds `tests/fuzz/track_event_fuzz.cpp` with clang,
 libFuzzer, ASan and UBSan, and runs it: the SDK calls the library makes, with
-fuzzed names, ids, units, values, flows and arguments, recorded in one or two
-sessions, and each trace decoded again must hold exactly those events. Pass
+fuzzed names, ids, units, values, flows and arguments (on ends too), recorded
+in one or two sessions, and each trace decoded again must hold exactly those
+events. Pass
 libFuzzer's own options after `--`, e.g. `-- -max_total_time=180 -jobs=4`.
 
 By hand, on a Pixel 10 (Android 17, stock Godot 4.7.2 template): a system

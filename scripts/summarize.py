@@ -32,6 +32,7 @@ import argparse
 import csv
 import io
 import json
+import math
 import os
 import shutil
 import subprocess
@@ -138,6 +139,9 @@ def main() -> int:
     args = parser.parse_args()
     if args.max_over is not None and not args.frame:
         parser.error("--max-over needs --frame")
+    budget_ns = args.budget_ms * 1e6
+    if not math.isfinite(budget_ns):
+        parser.error("--budget-ms must be finite when converted to nanoseconds")
     if not os.path.isfile(args.trace):
         sys.exit(f"No such trace: {args.trace}")
     before = None
@@ -225,7 +229,7 @@ def main() -> int:
 
     if not args.frame:
         return finish(0)
-    budget = int(args.budget_ms * 1e6)
+    budget = int(budget_ns)
     frames = query(
         shell,
         args.trace,

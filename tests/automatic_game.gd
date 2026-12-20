@@ -59,6 +59,12 @@ func _run() -> void:
 	trace.begin('load "level", 2')
 	OS.delay_msec(1)
 	trace.end()
+	# A frame on a named track can share a category with work on a thread.
+	trace.begin_on("test frames", "tracked_frame")
+	trace.begin("same_category_work")
+	OS.delay_msec(1)
+	trace.end()
+	trace.end_on("test frames")
 	for frame in 5:
 		await process_frame
 	push_warning("a warning for the trace")

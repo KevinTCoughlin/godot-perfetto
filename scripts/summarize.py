@@ -251,14 +251,15 @@ def main() -> int:
         f"median {ms(frames['p50'])}, p99 {ms(frames['p99'])}, longest {ms(frames['longest'])} ms"
     )
     # The longest frames, each with the slices directly inside it. A frame
-    # slice on a track of its own (the Trace autoload's) has no children:
-    # for those, the outermost slices any thread began while it ran.
+    # slice on a track of its own (like the Trace autoload's) has no thread
+    # children: also show the outermost slices any thread began while it ran,
+    # even if they share the frame's category.
     worst = query(
         shell,
         args.trace,
         f"""
         with worst as (
-          select s.id, s.ts, s.dur, s.category,
+          select s.id, s.ts, s.dur,
                  s.track_id not in (select id from thread_track) as on_track
           from slice s
           where {in_categories} and s.name = {quoted(args.frame)} and s.dur > 0
@@ -268,7 +269,7 @@ def main() -> int:
                {text("c.name")} as child, sum(c.dur) as child_total, count(c.id) as child_n
         from worst w left join slice c on c.dur > 0 and (
           c.parent_id = w.id
-          or (w.on_track and c.depth = 0 and c.category != w.category
+          or (w.on_track and c.depth = 0
               and c.ts >= w.ts and c.ts < w.ts + w.dur
               and c.track_id in (select id from thread_track)))
         group by w.id, c.name order by w.dur desc, w.id, child_total desc;

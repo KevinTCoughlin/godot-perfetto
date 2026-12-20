@@ -266,7 +266,7 @@ def main() -> int:
           order by s.dur desc limit {max(args.worst, 0)}
         )
         select w.id, w.ts - (select start_ts from trace_bounds) as at, w.dur,
-               {text("c.name")} as child, sum(c.dur) as child_total, count(c.id) as child_n
+               {text("c.name")} as child, sum(c.dur) as child_total, count(c.name) as child_n
         from worst w left join slice c on c.dur > 0 and (
           c.parent_id = w.id
           or (w.on_track and c.depth = 0
@@ -280,7 +280,7 @@ def main() -> int:
     for row in worst:
         heads.setdefault(row["id"], f"  {ms(row['dur'])} ms at {int(row['at']) / 1e9:.3f} s")
         parts = seen.setdefault(row["id"], [])
-        if row["child"] and row["child"] != "[NULL]" and len(parts) < 6:
+        if row["child"] and int(row["child_n"]) > 0 and len(parts) < 6:
             parts.append(f"{row['child']} {ms(row['child_total'])}" + (f" x{row['child_n']}" if int(row["child_n"]) > 1 else ""))
     for frame_id, head in heads.items():
         print(head + (": " + ", ".join(seen[frame_id]) if seen[frame_id] else ""))

@@ -61,10 +61,23 @@ esac
 archive="Godot_v${RELEASE}_linux.${ARCH}"
 url="https://github.com/${REPO}/releases/download/${RELEASE}/${archive}.zip"
 
+sums_url="https://github.com/${REPO}/releases/download/${RELEASE}/SHA512-SUMS.txt"
+
 workdir="$(mktemp -d)"
 trap 'rm -rf "$workdir"' EXIT
 
-curl --fail --location --silent --show-error --output "$workdir/godot.zip" "$url"
+curl --proto '=https' --tlsv1.2 --fail --location --silent --show-error --output "$workdir/godot.zip" "$url"
+curl --proto '=https' --tlsv1.2 --fail --location --silent --show-error --output "$workdir/SHA512-SUMS.txt" "$sums_url"
+expected_sha512="$(awk -v file="${archive}.zip" '{ sub(/^\*/, "", $2); if ($2 == file) { print $1; exit } }' "$workdir/SHA512-SUMS.txt")"
+if [[ -z "$expected_sha512" ]]; then
+	echo "Missing SHA-512 checksum for ${archive}.zip" >&2
+	exit 1
+fi
+actual_sha512="$( (sha512sum "$workdir/godot.zip" 2>/dev/null || shasum -a 512 "$workdir/godot.zip") | awk '{ print $1 }' )"
+if [[ "$actual_sha512" != "$expected_sha512" ]]; then
+	echo "Checksum mismatch for ${archive}.zip" >&2
+	exit 1
+fi
 unzip -q "$workdir/godot.zip" -d "$workdir"
 if [[ ! -f "$workdir/$archive" ]]; then
 	echo "Expected $archive inside $url, but it was not there." >&2

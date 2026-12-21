@@ -48,8 +48,12 @@ if [[ -z "$SDK_PATH" ]]; then
 		sha256="$(grep -A1 '^set(PERFETTO_TRACE_SDK_SHA256' "$REPO_ROOT/CMakeLists.txt" | sed -n 's/^ *"\([0-9a-f]\{64\}\)"$/\1/p')"
 		mkdir -p "$SDK_PATH"
 		zip="$SDK_PATH/perfetto-cpp-sdk-src.zip"
-		curl --fail --silent --show-error --location --retry 3 -o "$zip" \
+		zip_part="$zip.partial.$$"
+		trap 'rm -f "$zip_part"' EXIT
+		curl --proto '=https' --tlsv1.2 --fail --silent --show-error --location --retry 3 -o "$zip_part" \
 			"https://github.com/google/perfetto/releases/download/$version/perfetto-cpp-sdk-src.zip"
+		mv -f "$zip_part" "$zip"
+		trap - EXIT
 		if [[ "$( (sha256sum "$zip" 2>/dev/null || shasum -a 256 "$zip") | cut -d' ' -f1)" != "$sha256" ]]; then
 			echo "Checksum mismatch for the Perfetto SDK $version." >&2
 			rm -f "$zip"

@@ -48,8 +48,12 @@ DEST="$REPO_ROOT/.cache/tools"
 if [[ ! -e "$DEST/$ARCHIVE/trace_processor_shell" && ! -e "$DEST/$ARCHIVE/trace_processor_shell.exe" ]]; then
 	mkdir -p "$DEST"
 	ZIP="$DEST/$ARCHIVE-$VERSION.zip"
-	curl --fail --silent --show-error --location --retry 3 \
-		-o "$ZIP" "https://github.com/google/perfetto/releases/download/$VERSION/$ARCHIVE.zip"
+	ZIP_PART="$ZIP.partial.$$"
+	trap 'rm -f "$ZIP_PART"' EXIT
+	curl --proto '=https' --tlsv1.2 --fail --silent --show-error --location --retry 3 \
+		-o "$ZIP_PART" "https://github.com/google/perfetto/releases/download/$VERSION/$ARCHIVE.zip"
+	mv -f "$ZIP_PART" "$ZIP"
+	trap - EXIT
 	if [[ "$(sha256_of "$ZIP")" != "$SHA256" ]]; then
 		echo "Checksum mismatch for $ARCHIVE.zip" >&2
 		rm -f "$ZIP"

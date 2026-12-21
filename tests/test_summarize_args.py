@@ -4,8 +4,11 @@
 
 import contextlib
 import io
+import json
 import sys
+import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
 from scripts import summarize
@@ -29,3 +32,31 @@ class SummarizeArgsTest(unittest.TestCase):
                 self.assertEqual(exit_result.exception.code, 2)
                 self.assertIn("--budget-ms must be finite when converted to nanoseconds", stderr.getvalue())
                 find_shell.assert_not_called()
+
+    def test_rejects_nonfinite_tolerance_in_baseline_check(self):
+        with tempfile.TemporaryDirectory() as folder:
+            baseline = Path(folder) / "baseline.json"
+            baseline.write_text(
+                json.dumps({"slices": {"game/update": {"count": 5, "median_ms": 1}}}),
+                encoding="utf-8",
+            )
+            slices = [dict(
+                category="game", name="update", n="5", total="10000000",
+                p50="2000000", p95="2000000", longest="2000000",
+            )]
+            for tolerance in ("nan", "inf", "-inf"):
+                with self.subTest(tolerance=tolerance):
+                    argv = ["summarize.py", __file__, "--baseline", str(baseline), f"--tolerance={tolerance}"]
+                    stderr = io.StringIO()
+                    with (
+                        patch.object(sys, "argv", argv),
+                        patch.object(sys, "stdout"),
+                        contextlib.redirect_stderr(stderr),
+                        patch.object(summarize, "find_shell", return_value="fake-shell") as find_shell,
+                        patch.object(summarize, "query", side_effect=[slices, []]),
+                    ):
+                        with self.assertRaises(SystemExit) as exit_result:
+                            summarize.main()
+                        self.assertEqual(exit_result.exception.code, 2)
+                        self.assertIn("--tolerance must be finite", stderr.getvalue())
+                        find_shell.assert_not_called()

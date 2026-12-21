@@ -142,6 +142,8 @@ def main() -> int:
     budget_ns = args.budget_ms * 1e6
     if not math.isfinite(budget_ns):
         parser.error("--budget-ms must be finite when converted to nanoseconds")
+    if not math.isfinite(args.tolerance):
+        parser.error("--tolerance must be finite")
     if not os.path.isfile(args.trace):
         sys.exit(f"No such trace: {args.trace}")
     before = None

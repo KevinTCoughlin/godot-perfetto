@@ -54,8 +54,8 @@ if [[ -z "$PYTHON" ]]; then
 	PYTHON="$(command -v python3 || command -v python)"
 fi
 
-echo "== scripts/summarize.py validates its arguments"
-(cd "$REPO_ROOT" && "$PYTHON" -B -m unittest discover -s tests -p test_summarize_args.py)
+echo "== scripts/summarize.py unit tests"
+(cd "$REPO_ROOT" && "$PYTHON" -B -m unittest discover -s tests -p 'test_summarize*.py')
 
 # The game's user:// directory, kept out of the developer's own (Linux; the
 # other platforms have no such switch, and the script overwrites its files).

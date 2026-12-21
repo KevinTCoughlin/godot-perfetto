@@ -1,7 +1,24 @@
+import subprocess
+import sys
 import unittest
 from unittest.mock import patch
 
 from scripts import summarize
+
+
+class QueryTest(unittest.TestCase):
+    def test_preserves_line_endings_in_csv_fields(self):
+        csv_output = 'name\r\n"load\rscene"\r\n"load\nscene"\r\n"load\r\nscene"\r\n'
+        run = subprocess.run
+
+        def fake_processor(_command, **kwargs):
+            script = f"import sys; sys.stdout.buffer.write({csv_output.encode()!r})"
+            return run([sys.executable, "-c", script], **kwargs)
+
+        with patch.object(summarize.subprocess, "run", side_effect=fake_processor):
+            rows = summarize.query("shell", "trace", "select name from slice")
+
+        self.assertEqual([row["name"] for row in rows], ["load\rscene", "load\nscene", "load\r\nscene"])
 
 
 class FrameSummaryTest(unittest.TestCase):

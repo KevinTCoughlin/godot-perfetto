@@ -50,7 +50,8 @@ def find_shell(given: str | None) -> str:
     for candidate in candidates:
         for path in (candidate, f"{candidate}.exe") if candidate else ():
             if os.path.isfile(path) and os.access(path, os.X_OK):
-                return path
+                # Launch the file we checked, even if its path is just a filename.
+                return str(Path(path).absolute())
     sys.exit("No trace_processor_shell found: run scripts/fetch_tools.sh, or pass --trace-processor.")
 
 

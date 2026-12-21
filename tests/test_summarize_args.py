@@ -5,6 +5,7 @@
 import contextlib
 import io
 import json
+import os
 import sys
 import tempfile
 import unittest
@@ -15,6 +16,20 @@ from scripts import summarize
 
 
 class SummarizeArgsTest(unittest.TestCase):
+    def test_processor_filename_in_current_directory_is_not_a_path_lookup(self):
+        with tempfile.TemporaryDirectory() as folder:
+            previous = Path.cwd()
+            try:
+                os.chdir(folder)
+                executable = Path("local-processor.exe")
+                executable.touch()
+                executable.chmod(0o755)
+                for given, env in ((executable.name, ""), (None, executable.name)):
+                    with self.subTest(given=given), patch.dict(os.environ, {"TRACE_PROCESSOR": env}):
+                        self.assertEqual(Path(summarize.find_shell(given)), Path.cwd() / executable)
+            finally:
+                os.chdir(previous)
+
     def test_rejects_nonfinite_frame_budget_before_opening_trace(self):
         for budget in ("nan", "inf", "-inf", "1e308"):
             with self.subTest(budget=budget):

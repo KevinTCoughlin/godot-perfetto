@@ -122,6 +122,34 @@ func _initialize() -> void:
 		tab._status.text == "Recording. Perfetto SDK v0.0.",
 		"new recording clears save error: %s" % tab._status.text
 	)
+
+	# Opening a saved trace that was deleted reports a read error instead of
+	# serving empty bytes, and idle state refreshes do not re-read the file.
+	var deleted_trace := PackedByteArray()
+	deleted_trace.resize(131072)
+	saved.clear()
+	tab.received("perfetto:trace_begin", [deleted_trace.size()])
+	tab.received("perfetto:trace_chunk", [deleted_trace])
+	tab.received("perfetto:trace_end", [])
+	tab.received("perfetto:state", [false, false, "v0.0", OK])
+	_check(saved.size() == 1, "saved trace before deletion")
+	if saved.size() == 1:
+		DirAccess.remove_absolute(saved[0])
+		tab.received("perfetto:state", [false, false, "v0.0", OK])
+		_check(
+			tab._status.text.ends_with("(0.1 MiB)."),
+			"idle refresh keeps recorded trace size without re-reading disk: %s" % tab._status.text
+		)
+		var blocker := TCPServer.new()
+		var blocked := blocker.listen(TabUi.TraceServer.PORT, "127.0.0.1") == OK
+		tab._on_open_pressed()
+		if blocked:
+			blocker.stop()
+		_check(
+			tab._status.text.begins_with("Could not read "),
+			"opening a missing trace reports a read error: %s" % tab._status.text
+		)
+		_check(not tab._server.is_serving(), "opening a missing trace does not start the server")
 	tab.free()
 
 	for failure in _failures:

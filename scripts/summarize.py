@@ -134,13 +134,16 @@ def main() -> int:
     parser.add_argument("--worst", type=int, default=5, help="how many of the longest frames to break down")
     parser.add_argument("--categories", default="", help="comma-separated; default: every track-event category")
     parser.add_argument("--trace-processor", metavar="PATH")
-    parser.add_argument("--max-over", type=int, metavar="N", help="fail if more than N frames ran over the budget")
+    parser.add_argument("--max-over", type=int, metavar="N", help="fail if more than N frames ran over the budget (N >= 0)")
     parser.add_argument("--json", metavar="OUT", help="write the numbers to this file")
     parser.add_argument("--baseline", metavar="JSON", help="fail if slower than this earlier --json file")
     parser.add_argument("--tolerance", type=float, default=20.0, help="percent slower that --baseline allows (default 20)")
     args = parser.parse_args()
-    if args.max_over is not None and not args.frame:
-        parser.error("--max-over needs --frame")
+    if args.max_over is not None:
+        if not args.frame:
+            parser.error("--max-over needs --frame")
+        if args.max_over < 0:
+            parser.error("--max-over must be nonnegative")
     budget_ns = args.budget_ms * 1e6
     if not math.isfinite(budget_ns):
         parser.error("--budget-ms must be finite when converted to nanoseconds")

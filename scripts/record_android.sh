@@ -63,18 +63,28 @@ fi
 
 # The ${a[@]+...} forms: macOS ships bash 3.2, where `set -u` calls an
 # empty array unbound.
-for category in ${CATEGORIES[@]+"${CATEGORIES[@]}"}; do
-	if [[ ! "$category" =~ ^[A-Za-z0-9_.:-]+$ ]]; then
-		echo "Not a category name: $category" >&2
+if [[ "${#CATEGORIES[@]}" -gt 0 ]]; then
+	ADDED_CATEGORIES=""
+	for category in "${CATEGORIES[@]}"; do
+		if [[ ! "$category" =~ ^[A-Za-z0-9_.:-]+$ ]]; then
+			echo "Not a category name: $category" >&2
+			exit 2
+		fi
+		ADDED_CATEGORIES+=$'\n'"      enabled_categories: \"$category\""
+	done
+	if ! grep -Eq '^[[:space:]]*enabled_categories: "game"[[:space:]]*$' <<<"$TEXT"; then
+		echo "The config has no 'enabled_categories: \"game\"' line to add categories beside." >&2
 		exit 2
 	fi
-	# Beside the line that enables `game`.
-	TEXT="${TEXT/enabled_categories: \"game\"/enabled_categories: \"game\"
-      enabled_categories: \"$category\"}"
-done
-if [[ "${#CATEGORIES[@]}" -gt 0 ]] && ! grep -q "enabled_categories: \"${CATEGORIES[0]}\"" <<<"$TEXT"; then
-	echo "The config has no 'enabled_categories: \"game\"' line to add categories beside." >&2
-	exit 2
+	# Beside the active line that enables `game`, never inside a comment.
+	TEXT="$(ADDED_CATEGORIES="$ADDED_CATEGORIES" awk '
+		!inserted && /^[[:space:]]*enabled_categories: "game"[[:space:]]*$/ {
+			print $0 ENVIRON["ADDED_CATEGORIES"]
+			inserted = 1
+			next
+		}
+		{ print }
+	' <<<"$TEXT")"
 fi
 
 if [[ -n "$PACKAGE" && ! "$PACKAGE" =~ ^[A-Za-z0-9_.]+$ ]]; then

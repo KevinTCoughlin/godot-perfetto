@@ -199,6 +199,14 @@ func instant_on(track: String, name_of_instant: String, args: Dictionary = {}, i
 func category(name_of_category: String) -> RefCounted:
 	if _trace:
 		return _trace.category(name_of_category)
+	if (
+		name_of_category.is_empty()
+		or name_of_category.contains(",")
+		or name_of_category.contains("*")
+		or name_of_category.contains('"')
+	):
+		push_error("PerfettoTrace: a category needs a name, without commas, asterisks or quotes.")
+		return null
 	return NoCategory.new(name_of_category)
 
 

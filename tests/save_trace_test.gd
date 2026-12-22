@@ -152,6 +152,49 @@ func _initialize() -> void:
 		_check(not tab._server.is_serving(), "opening a missing trace does not start the server")
 	tab.free()
 
+	# A stray trace_end or trace_chunk with no active transfer (or after the
+	# game stopped/restarted mid-transfer) must not write a 0-byte trace file
+	# or overwrite the previous saved trace.
+	tab = TabUi.new()
+	saved.clear()
+	tab.trace_saved.connect(func(path: String) -> void: saved.append(path))
+	tab.game_started()
+	var valid_trace := PackedByteArray([7, 8, 9])
+	tab.received("perfetto:trace_begin", [valid_trace.size()])
+	tab.received("perfetto:trace_chunk", [valid_trace])
+	tab.received("perfetto:trace_end", [])
+	tab.received("perfetto:state", [false, false, "v0.0", OK])
+	_check(saved.size() == 1, "baseline trace saved before stray transfer messages")
+	var valid_path := saved[0] if saved.size() == 1 else ""
+	var before_stray := DirAccess.get_files_at(trace_dir)
+	before_stray.sort()
+
+	# Duplicate/stray trace_end after save must be ignored.
+	tab.received("perfetto:trace_end", [])
+	# Stray trace_chunk without trace_begin must be ignored.
+	tab.received("perfetto:trace_chunk", [PackedByteArray([1, 2])])
+	# An interrupted transfer followed by game_stopped() and a trailing trace_end.
+	tab.received("perfetto:trace_begin", [10])
+	tab.received("perfetto:trace_chunk", [PackedByteArray([1, 2, 3])])
+	tab.game_stopped()
+	tab.received("perfetto:trace_end", [])
+	# An interrupted transfer followed by game_started() must discard prior chunks.
+	tab.game_started()
+	tab.received("perfetto:trace_begin", [4])
+	tab.received("perfetto:trace_chunk", [PackedByteArray([1, 2, 3, 4])])
+	tab.game_started()
+	tab.received("perfetto:trace_end", [])
+
+	var after_stray := DirAccess.get_files_at(trace_dir)
+	after_stray.sort()
+	_check(saved.size() == 1, "stray trace_end must not emit trace_saved (%d)" % saved.size())
+	_check(after_stray == before_stray, "stray trace_end must not create empty files on disk")
+	_check(tab._last_path == valid_path, "stray trace_end must preserve previous _last_path")
+	_check(tab._incoming.is_empty(), "stray chunks and restarts leave _incoming empty")
+	if not valid_path.is_empty():
+		DirAccess.remove_absolute(valid_path)
+	tab.free()
+
 	for failure in _failures:
 		push_error(failure)
 	if _failures.is_empty():

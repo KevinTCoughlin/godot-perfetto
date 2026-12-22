@@ -180,15 +180,16 @@ def main() -> int:
             left=2,
         )
 
+    # Different processes can record counters with the same name in different units.
     counters = query(
         shell,
         args.trace,
         f"""
-        select {text("ct.name")} as name, {text("coalesce(max(ct.unit), '')")} as unit,
+        select {text("ct.name")} as name, {text("coalesce(ct.unit, '')")} as unit,
             count(*) as n, min(c.value) as lo, avg(c.value) as mean, max(c.value) as hi
         from counter c join counter_track ct on c.track_id = ct.id
         where ct.type = 'process_counter_track_event' or ct.type like '%track_event%'
-        group by 1 order by 1;
+        group by 1, 2 order by 1, 2;
         """,
     )
     if counters:

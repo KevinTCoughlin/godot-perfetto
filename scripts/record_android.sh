@@ -126,7 +126,12 @@ cleanup() {
 }
 trap cleanup EXIT
 
-echo "Recording on $("$ADB" get-serialno) ..."
+SERIAL="$("$ADB" get-serialno)"
+if [[ -z "$SERIAL" ]]; then
+	echo "Could not determine Android device serial." >&2
+	exit 1
+fi
+echo "Recording on $SERIAL ..."
 REMOTE_ACTIVE=1
 printf '%s\n' "$TEXT" | "$ADB" shell perfetto --txt -c - -o "$REMOTE" &
 RECORDER=$!

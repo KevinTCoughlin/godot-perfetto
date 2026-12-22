@@ -174,6 +174,37 @@ class RecordAndroidDurationTest(unittest.TestCase):
             self.assertTrue(rm_log.exists(), "remote trace must be removed on pull failure")
             self.assertIn("/data/misc/perfetto-traces/godot-perfetto-", rm_log.read_text())
 
+    def test_failed_get_serialno_aborts_before_recording_or_cleanup(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            work = Path(tmp)
+            out = work / "trace.perfetto-trace"
+            call_log = work / "adb_calls.log"
+            failing_adb = work / "no_device_adb.sh"
+            failing_adb.write_text(
+                "#!/usr/bin/env bash\n"
+                "set -euo pipefail\n"
+                'echo "$*" >>"$CALL_LOG"\n'
+                'if [[ "${1:-}" == "get-serialno" ]]; then\n'
+                '  echo "error: no devices/emulators found" >&2\n'
+                "  exit 1\n"
+                "fi\n"
+                "exit 0\n"
+            )
+            failing_adb.chmod(0o755)
+            env = os.environ.copy()
+            env["ADB"] = str(failing_adb)
+            env["CALL_LOG"] = str(call_log)
+            result = subprocess.run(
+                ["/bin/bash", str(SCRIPT), "-o", str(out), "-t", "2", "-p", "com.example.game"],
+                capture_output=True,
+                text=True,
+                env=env,
+            )
+            self.assertNotEqual(result.returncode, 0)
+            self.assertNotIn("Recording on ", result.stdout)
+            calls = call_log.read_text().splitlines()
+            self.assertEqual(calls, ["get-serialno"], f"unexpected adb calls after get-serialno failure: {calls}")
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -29,6 +29,7 @@ OUT="trace.perfetto-trace"
 CONFIG="$REPO_ROOT/configs/android.pbtxt"
 PACKAGE=""
 SECONDS_TO_RECORD=""
+DURATION_SET=0
 CATEGORIES=()
 EXTRAS=()
 
@@ -37,7 +38,7 @@ while getopts "o:c:p:t:g:s:x:h" opt; do
 		o) OUT="$OPTARG" ;;
 		c) CONFIG="$OPTARG" ;;
 		p) PACKAGE="$OPTARG" ;;
-		t) SECONDS_TO_RECORD="$OPTARG" ;;
+		t) SECONDS_TO_RECORD="$OPTARG"; DURATION_SET=1 ;;
 		g) CATEGORIES+=("$OPTARG") ;;
 		s) export ANDROID_SERIAL="$OPTARG" ;;
 		x) EXTRAS+=("$OPTARG") ;;
@@ -48,7 +49,7 @@ done
 
 REMOTE="/data/misc/perfetto-traces/godot-perfetto-$$.perfetto-trace"
 TEXT="$(cat "$CONFIG")"
-if [[ -n "$SECONDS_TO_RECORD" ]]; then
+if [[ "$DURATION_SET" -eq 1 ]]; then
 	if [[ ! "$SECONDS_TO_RECORD" =~ ^[0-9]+$ ]]; then
 		echo "Not a duration in seconds: $SECONDS_TO_RECORD" >&2
 		exit 2
@@ -58,7 +59,7 @@ if [[ -n "$SECONDS_TO_RECORD" ]]; then
 		echo "Duration must be between 1 and 4294967 seconds: $SECONDS_TO_RECORD" >&2
 		exit 2
 	fi
-	TEXT="$(printf '%s\n' "$TEXT" | grep -v '^duration_ms:' || true)"$'\n'"duration_ms: $((SECONDS_CLEAN * 1000))"
+	TEXT="$(printf '%s\n' "$TEXT" | grep -Ev '^[[:space:]]*duration_ms[[:space:]]*:' || true)"$'\n'"duration_ms: $((SECONDS_CLEAN * 1000))"
 fi
 
 # The ${a[@]+...} forms: macOS ships bash 3.2, where `set -u` calls an
@@ -108,7 +109,25 @@ for extra in ${EXTRAS[@]+"${EXTRAS[@]}"}; do
 	TEXT+=$'\n'"$(sed "s/\"PACKAGE\"/\"$PACKAGE\"/" "$fragment")"
 done
 
+RECORDER=""
+REMOTE_ACTIVE=0
+OUT_TMP=""
+cleanup() {
+	if [[ -n "$OUT_TMP" ]]; then
+		rm -f "$OUT_TMP"
+	fi
+	if [[ -n "$RECORDER" ]]; then
+		kill "$RECORDER" 2>/dev/null || true
+		wait "$RECORDER" 2>/dev/null || true
+	fi
+	if [[ "$REMOTE_ACTIVE" -eq 1 ]]; then
+		"$ADB" shell rm -f "$REMOTE" >/dev/null 2>&1 || true
+	fi
+}
+trap cleanup EXIT
+
 echo "Recording on $("$ADB" get-serialno) ..."
+REMOTE_ACTIVE=1
 printf '%s\n' "$TEXT" | "$ADB" shell perfetto --txt -c - -o "$REMOTE" &
 RECORDER=$!
 if [[ -n "$PACKAGE" ]]; then
@@ -117,7 +136,12 @@ if [[ -n "$PACKAGE" ]]; then
 	"$ADB" shell monkey -p "$PACKAGE" -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1
 fi
 wait "$RECORDER"
+RECORDER=""
 
-"$ADB" exec-out cat "$REMOTE" >"$OUT"
+OUT_TMP="${OUT}.tmp.$$"
+"$ADB" exec-out cat "$REMOTE" >"$OUT_TMP"
+mv -f "$OUT_TMP" "$OUT"
+OUT_TMP=""
 "$ADB" shell rm -f "$REMOTE"
+REMOTE_ACTIVE=0
 echo "Wrote $OUT ($(wc -c <"$OUT") bytes). Open it at https://ui.perfetto.dev"

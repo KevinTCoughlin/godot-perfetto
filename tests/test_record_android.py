@@ -42,6 +42,7 @@ class RecordAndroidDurationTest(unittest.TestCase):
             work = Path(tmp)
             marker = work / "injected"
             bad_values = (
+                "",
                 "0",
                 "000",
                 "-5",
@@ -114,6 +115,64 @@ class RecordAndroidDurationTest(unittest.TestCase):
             active_idx = lines.index('enabled_categories: "game"')
             self.assertEqual(lines[active_idx + 1], 'enabled_categories: "ai"')
             self.assertEqual(lines[active_idx + 2], 'enabled_categories: "physics"')
+
+    def test_replaces_indented_or_spaced_duration_ms_lines(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            work = Path(tmp)
+            custom_cfg = work / "custom.pbtxt"
+            custom_cfg.write_text(
+                "# duration_ms: 99999\n"
+                "  duration_ms: 10000\n"
+                "duration_ms : 20000\n"
+                'data_sources { config { name: "track_event" } }\n'
+            )
+            result, sent_cfg = self._run(work, "-c", str(custom_cfg), "-t", "5")
+            self.assertEqual(result.returncode, 0, result.stderr)
+            active_durations = [
+                line.strip()
+                for line in sent_cfg.read_text().splitlines()
+                if line.lstrip().startswith("duration_ms")
+            ]
+            self.assertEqual(active_durations, ["duration_ms: 5000"])
+            self.assertIn("# duration_ms: 99999", sent_cfg.read_text())
+
+    def test_failed_pull_removes_remote_and_does_not_clobber_output(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            work = Path(tmp)
+            out = work / "existing.perfetto-trace"
+            out.write_bytes(b"previous-good-trace")
+            rm_log = work / "removed.log"
+            failing_adb = work / "failing_adb.sh"
+            failing_adb.write_text(
+                "#!/usr/bin/env bash\n"
+                "set -euo pipefail\n"
+                'case "${1:-}" in\n'
+                '  get-serialno) echo "fake-device" ;;\n'
+                "  shell)\n"
+                '    if [[ "${2:-}" == "perfetto" ]]; then cat >/dev/null; exit 0; fi\n'
+                '    if [[ "${2:-}" == "rm" ]]; then echo "$4" >>"$RM_LOG"; exit 0; fi\n'
+                "    ;;\n"
+                "  exec-out)\n"
+                '    printf "partial"\n'
+                "    exit 1\n"
+                "    ;;\n"
+                "esac\n"
+            )
+            failing_adb.chmod(0o755)
+            env = os.environ.copy()
+            env["ADB"] = str(failing_adb)
+            env["RM_LOG"] = str(rm_log)
+            result = subprocess.run(
+                ["/bin/bash", str(SCRIPT), "-o", str(out), "-t", "2"],
+                capture_output=True,
+                text=True,
+                env=env,
+            )
+            self.assertNotEqual(result.returncode, 0)
+            self.assertEqual(out.read_bytes(), b"previous-good-trace")
+            self.assertEqual(list(work.glob("existing.perfetto-trace.tmp.*")), [])
+            self.assertTrue(rm_log.exists(), "remote trace must be removed on pull failure")
+            self.assertIn("/data/misc/perfetto-traces/godot-perfetto-", rm_log.read_text())
 
 
 if __name__ == "__main__":

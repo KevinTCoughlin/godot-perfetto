@@ -64,6 +64,10 @@ func run(fuzz_seed := 1, requests := 300) -> PackedStringArray:
 	if ClassDB.class_exists("Logger"):
 		log = load("res://tests/error_log.gd").new()
 		OS.call("add_logger", log)
+	if server.serve(trace, NAME).is_empty():
+		_failures.append("fuzz: could not listen on 127.0.0.1:9001")
+	else:
+		_check_oversized_complete_request(server, trace)
 	for index in requests:
 		if not server.is_serving() and server.serve(trace, NAME).is_empty():
 			_failures.append("fuzz: could not listen on 127.0.0.1:9001")
@@ -106,7 +110,9 @@ func _one(server: RefCounted, trace: PackedByteArray, label: String) -> void:
 	if complete:
 		head.append_array("\r\n".to_ascii_buffer())
 
-	var want := _expected(method, path, hosts, complete, oversized, head.has(0))
+	var want := _expected(
+		method, path, hosts, complete, oversized, head.slice(0, TraceServer.MAX_REQUEST + 1).has(0)
+	)
 	var answer := _exchange(server, _chunks(head), 5000 if want != 0 else 150)
 	var shown := head.duplicate()
 	for index in shown.size():
@@ -161,6 +167,41 @@ func _expected(
 	if method == "GET" and not path.contains(" ") and path.uri_decode() == "/" + NAME:
 		return 200
 	return 404
+
+
+## A complete HTTP request whose headers exceed MAX_REQUEST must be refused
+## with 431 even when it arrives whole with its terminating blank line.
+func _check_oversized_complete_request(server: RefCounted, trace: PackedByteArray) -> void:
+	var prefix := ("GET /%s HTTP/1.1\r\nHost: %s\r\n" % [NAME.uri_encode(), HOST]).to_ascii_buffer()
+	var pad := ("X-Pad: %s\r\n" % "a".repeat(200)).to_ascii_buffer()
+	var oversized := prefix.duplicate()
+	while oversized.size() + 2 <= TraceServer.MAX_REQUEST:
+		oversized.append_array(pad)
+	oversized.append_array("\r\n".to_ascii_buffer())
+
+	var answer := _exchange(server, [oversized], 5000)
+	var status := answer.slice(0, 12).get_string_from_ascii()
+	if not status.begins_with("HTTP/1.1 431") or not server.is_serving():
+		_failures.append(
+			(
+				"fuzz oversized complete: got %s (serving=%s); want 431 and keep serving"
+				% [status, server.is_serving()]
+			)
+		)
+		return
+
+	# A request right at MAX_REQUEST bytes is still accepted.
+	var exact := prefix.duplicate()
+	var header_prefix := "X-Pad: ".to_ascii_buffer()
+	var remaining := TraceServer.MAX_REQUEST - exact.size() - header_prefix.size() - 4
+	exact.append_array(header_prefix)
+	exact.append_array("a".repeat(remaining).to_ascii_buffer())
+	exact.append_array("\r\n\r\n".to_ascii_buffer())
+	var ok_answer := _exchange(server, [exact], 5000)
+	var ok_status := ok_answer.slice(0, 12).get_string_from_ascii()
+	var split := ok_answer.get_string_from_ascii().find("\r\n\r\n")
+	if not ok_status.begins_with("HTTP/1.1 200") or ok_answer.slice(split + 4) != trace:
+		_failures.append("fuzz max-size request: got %s; want 200 with full trace" % ok_status)
 
 
 ## A header line of random bytes, never a line break.

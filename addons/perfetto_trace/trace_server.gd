@@ -76,17 +76,23 @@ func poll() -> void:
 			continue
 		var available := client.get_available_bytes()
 		if available > 0:
-			_requests[index].append_array(client.get_data(available)[1])
+			var limit := MAX_REQUEST + 1 - _requests[index].size()
+			if limit > 0:
+				_requests[index].append_array(client.get_data(mini(available, limit))[1])
 		# A request is ASCII; decoding it as UTF-8 would log an error on
 		# every poll for each stray byte. Decoding stops at a NUL byte, which
 		# no request may hold.
 		var request := _requests[index].get_string_from_ascii()
+		var header_end := request.find("\r\n\r\n")
 		if _requests[index].has(0):
 			_reply(client, "400 Bad Request")
-		elif request.contains("\r\n\r\n"):
-			served = _answer(client, request) or served
-		elif _requests[index].size() > MAX_REQUEST:
+		elif (
+			(header_end == -1 and _requests[index].size() > MAX_REQUEST)
+			or (header_end != -1 and header_end + 4 > MAX_REQUEST)
+		):
 			_reply(client, "431 Request Header Fields Too Large")
+		elif header_end != -1:
+			served = _answer(client, request) or served
 		else:
 			continue
 		client.disconnect_from_host()

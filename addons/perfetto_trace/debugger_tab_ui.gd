@@ -28,6 +28,7 @@ var _server := TraceServer.new()
 
 var _running := false
 var _recording := false
+var _receiving := false
 var _incoming := PackedByteArray()
 var _expected := 0
 var _last_path := ""
@@ -95,6 +96,9 @@ func _exit_tree() -> void:
 func game_started() -> void:
 	_running = true
 	_recording = false
+	_receiving = false
+	_expected = 0
+	_incoming = PackedByteArray()
 	_save_error = ""
 	_refresh("Asking the game...")
 	send.call("perfetto:status", [])
@@ -105,6 +109,7 @@ func game_stopped() -> void:
 	var lost := _recording
 	_running = false
 	_recording = false
+	_receiving = false
 	_expected = 0
 	_incoming = PackedByteArray()
 	_save_error = ""
@@ -119,14 +124,22 @@ func received(message: String, data: Array) -> bool:
 		"perfetto:state":
 			_on_state(data)
 		"perfetto:trace_begin":
-			_expected = data[0]
+			if data.is_empty() or not (data[0] is int) or int(data[0]) < 0:
+				return true
+			_receiving = true
+			_expected = int(data[0])
 			_incoming = PackedByteArray()
 			_save_error = ""
 			_refresh("Receiving the trace...")
 		"perfetto:trace_chunk":
+			if not _receiving or data.is_empty() or not (data[0] is PackedByteArray):
+				return true
 			_incoming.append_array(data[0])
 			_refresh("Receiving the trace: %s" % _megabytes(_incoming.size(), _expected))
 		"perfetto:trace_end":
+			if not _receiving:
+				return true
+			_receiving = false
 			_save()
 		_:
 			return false

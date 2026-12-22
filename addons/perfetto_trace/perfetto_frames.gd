@@ -29,18 +29,34 @@ func _init() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 
 
-func _ready() -> void:
+func _enter_tree() -> void:
 	if _category == null:
 		return
-	get_tree().process_frame.connect(_on_process_frame)
-	get_tree().physics_frame.connect(_on_physics_frame)
-	RenderingServer.frame_pre_draw.connect(_on_pre_draw)
-	RenderingServer.frame_post_draw.connect(_on_post_draw)
+	var tree := get_tree()
+	if tree != null:
+		if not tree.process_frame.is_connected(_on_process_frame):
+			tree.process_frame.connect(_on_process_frame)
+		if not tree.physics_frame.is_connected(_on_physics_frame):
+			tree.physics_frame.connect(_on_physics_frame)
+	if not RenderingServer.frame_pre_draw.is_connected(_on_pre_draw):
+		RenderingServer.frame_pre_draw.connect(_on_pre_draw)
+	if not RenderingServer.frame_post_draw.is_connected(_on_post_draw):
+		RenderingServer.frame_post_draw.connect(_on_post_draw)
 
 
 func _exit_tree() -> void:
 	if _category == null:
 		return
+	var tree := get_tree()
+	if tree != null:
+		if tree.process_frame.is_connected(_on_process_frame):
+			tree.process_frame.disconnect(_on_process_frame)
+		if tree.physics_frame.is_connected(_on_physics_frame):
+			tree.physics_frame.disconnect(_on_physics_frame)
+	if RenderingServer.frame_pre_draw.is_connected(_on_pre_draw):
+		RenderingServer.frame_pre_draw.disconnect(_on_pre_draw)
+	if RenderingServer.frame_post_draw.is_connected(_on_post_draw):
+		RenderingServer.frame_post_draw.disconnect(_on_post_draw)
 	if _frame_open:
 		_category.end_on(FRAMES_TRACK)
 	if _draw_open:

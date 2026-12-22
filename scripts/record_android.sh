@@ -49,7 +49,16 @@ done
 REMOTE="/data/misc/perfetto-traces/godot-perfetto-$$.perfetto-trace"
 TEXT="$(cat "$CONFIG")"
 if [[ -n "$SECONDS_TO_RECORD" ]]; then
-	TEXT="$(printf '%s\n' "$TEXT" | grep -v '^duration_ms:')"$'\n'"duration_ms: $((SECONDS_TO_RECORD * 1000))"
+	if [[ ! "$SECONDS_TO_RECORD" =~ ^[0-9]+$ ]]; then
+		echo "Not a duration in seconds: $SECONDS_TO_RECORD" >&2
+		exit 2
+	fi
+	SECONDS_CLEAN="${SECONDS_TO_RECORD#"${SECONDS_TO_RECORD%%[!0]*}"}"
+	if [[ -z "$SECONDS_CLEAN" || "${#SECONDS_CLEAN}" -gt 7 || "$SECONDS_CLEAN" -gt 4294967 ]]; then
+		echo "Duration must be between 1 and 4294967 seconds: $SECONDS_TO_RECORD" >&2
+		exit 2
+	fi
+	TEXT="$(printf '%s\n' "$TEXT" | grep -v '^duration_ms:' || true)"$'\n'"duration_ms: $((SECONDS_CLEAN * 1000))"
 fi
 
 # The ${a[@]+...} forms: macOS ships bash 3.2, where `set -u` calls an

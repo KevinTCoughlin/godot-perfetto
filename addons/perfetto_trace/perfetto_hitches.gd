@@ -113,7 +113,13 @@ func _start() -> void:
 func _save() -> void:
 	var worst := _worst_ms
 	_owning = false
-	if _trace.stop_recording() != OK:
+	_save_at = 0
+	_worst_ms = 0.0
+	var stopped: Error = _trace.stop_recording()
+	if stopped != OK:
+		if stopped == ERR_FILE_CANT_WRITE:
+			DirAccess.remove_absolute(ProjectSettings.globalize_path(_pending_path()))
+		_retry_at = Time.get_ticks_msec() + RETRY_MSEC
 		return
 	var stamp := Time.get_datetime_string_from_system().replace(":", "-").replace("T", "_")
 	var base := "hitch_%s_%dms" % [stamp, int(worst)]
@@ -125,6 +131,8 @@ func _save() -> void:
 		taken += 1
 		path = folder.path_join("%s_%d.perfetto-trace" % [base, taken])
 	if DirAccess.rename_absolute(_pending_path(), path) != OK:
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(_pending_path()))
+		_retry_at = Time.get_ticks_msec() + RETRY_MSEC
 		return
 	_prune(path.get_file())
 	_start()
@@ -136,8 +144,11 @@ func _abandon() -> void:
 	if not _owning:
 		return
 	_owning = false
-	if _trace.stop_recording() == OK:
-		DirAccess.remove_absolute(_pending_path())
+	_save_at = 0
+	_worst_ms = 0.0
+	var stopped: Error = _trace.stop_recording()
+	if stopped == OK or stopped == ERR_FILE_CANT_WRITE:
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(_pending_path()))
 
 
 ## Deletes the oldest traces beyond `keep`, never `newest`, the one just saved.

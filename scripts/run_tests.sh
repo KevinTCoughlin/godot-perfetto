@@ -251,6 +251,9 @@ echo "== a recording started and collected over the debugger connection"
 echo "== PerfettoFrames disconnects its signals on tree exit"
 "$GODOT_BIN" --headless --path "$REPO_ROOT" --script res://tests/perfetto_frames_test.gd
 
+echo "== PerfettoHitches cleans up failed saves and backs off retries"
+"$GODOT_BIN" --headless --path "$REPO_ROOT" --script res://tests/perfetto_hitches_test.gd
+
 echo "== the tab does not call a trace cut short saved"
 # A file size limit stands in for a full disk: writes past it fail with
 # EFBIG (SIGXFSZ ignored), as a full disk's fail with ENOSPC.

@@ -1,0 +1,144 @@
+# SPDX-FileCopyrightText: 2026 Kevin Coughlin
+#
+# SPDX-License-Identifier: MIT
+extends SceneTree
+
+## Verifies that PerfettoHitches removes truncated pending trace files and
+## backs off retries when stop_recording() fails on a full disk, and cleans up
+## partial files on _abandon().
+
+const PerfettoHitchesScript := preload("res://addons/perfetto_trace/perfetto_hitches.gd")
+
+var _failures: PackedStringArray = []
+
+
+class FakeCategory:
+	extends RefCounted
+
+	func instant(_name: String, _args: Dictionary = {}) -> void:
+		pass
+
+
+class FakeTrace:
+	extends RefCounted
+
+	var start_calls := 0
+	var stop_error: Error = OK
+	var write_partial_on_stop := false
+	var last_path := ""
+
+	func start_recording(path: String, _buffer_kb: int = 16384) -> Error:
+		start_calls += 1
+		last_path = path
+		return OK
+
+	func stop_recording() -> Error:
+		if write_partial_on_stop and not last_path.is_empty():
+			var file := FileAccess.open(last_path, FileAccess.WRITE)
+			if file != null:
+				file.store_buffer(PackedByteArray([1, 2, 3, 4]))
+				file.close()
+		return stop_error
+
+
+func _initialize() -> void:
+	_run()
+	for failure in _failures:
+		push_error(failure)
+	if _failures.is_empty():
+		print("perfetto hitches test: ok")
+	quit(0 if _failures.is_empty() else 1)
+
+
+func _run() -> void:
+	var folder := "user://hitches_cleanup_test_%d" % OS.get_process_id()
+	var global_folder := ProjectSettings.globalize_path(folder)
+	DirAccess.make_dir_recursive_absolute(global_folder)
+
+	# 1. Failed _save() on ERR_FILE_CANT_WRITE removes truncated pending trace
+	# and applies RETRY_MSEC backoff instead of tight-looping on the next frame.
+	var fake := FakeTrace.new()
+	var hitches: Node = PerfettoHitchesScript.new()
+	hitches._trace = fake
+	hitches._category = FakeCategory.new()
+	hitches.folder = folder
+	hitches._start()
+	_check(hitches.is_recording(), "starts owning the recording")
+
+	# Pretend the recording started well in the past so the old _retry_at is stale.
+	hitches._retry_at = 0
+	hitches._save_at = Time.get_ticks_usec()
+	hitches._worst_ms = 123.0
+	fake.stop_error = ERR_FILE_CANT_WRITE
+	fake.write_partial_on_stop = true
+	var saved: Array[String] = []
+	hitches.hitch_saved.connect(func(path: String, _ms: float) -> void: saved.append(path))
+
+	hitches._save()
+	var pending: String = hitches._pending_path()
+	_check(saved.is_empty(), "failed save must not emit hitch_saved")
+	_check(
+		not FileAccess.file_exists(pending),
+		"failed _save() must remove truncated pending trace file"
+	)
+	_check(hitches._save_at == 0, "failed _save() must clear _save_at")
+	_check(hitches._worst_ms == 0.0, "failed _save() must clear _worst_ms")
+
+	var starts_before := fake.start_calls
+	hitches._process(0.016)
+	_check(
+		fake.start_calls == starts_before,
+		"failed _save() must wait RETRY_MSEC before retrying _start()"
+	)
+
+	# 2. _abandon() on ERR_FILE_CANT_WRITE must also remove the partial pending file.
+	hitches._start()
+	hitches._save_at = Time.get_ticks_usec() + 500_000
+	hitches._worst_ms = 88.0
+	fake.stop_error = ERR_FILE_CANT_WRITE
+	fake.write_partial_on_stop = true
+	hitches.paused = true
+	_check(
+		not FileAccess.file_exists(pending),
+		"_abandon() must remove truncated pending file after ERR_FILE_CANT_WRITE"
+	)
+	_check(hitches._save_at == 0, "_abandon() must clear _save_at")
+	_check(hitches._worst_ms == 0.0, "_abandon() must clear _worst_ms")
+
+	# 3. _abandon() on ERR_ALREADY_IN_USE must not delete an unrelated file.
+	hitches.paused = false
+	hitches._start()
+	var sentinel := FileAccess.open(pending, FileAccess.WRITE)
+	if sentinel != null:
+		sentinel.store_buffer(PackedByteArray([9]))
+		sentinel.close()
+	fake.stop_error = ERR_ALREADY_IN_USE
+	fake.write_partial_on_stop = false
+	hitches.paused = true
+	_check(
+		FileAccess.file_exists(pending),
+		"_abandon() must not delete pending file when stop_recording() returned ERR_ALREADY_IN_USE"
+	)
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(pending))
+
+	# 4. Normal _save() still succeeds, renames the pending file, and restarts.
+	hitches.paused = false
+	hitches._start()
+	hitches._worst_ms = 75.0
+	fake.stop_error = OK
+	fake.write_partial_on_stop = true
+	hitches._save()
+	_check(saved.size() == 1, "successful _save() emits hitch_saved")
+	if saved.size() == 1:
+		_check(FileAccess.file_exists(saved[0]), "saved hitch file exists")
+	_check(hitches.is_recording(), "successful _save() restarts recording")
+
+	hitches.free()
+	for file in DirAccess.get_files_at(global_folder):
+		DirAccess.remove_absolute(global_folder.path_join(file))
+	DirAccess.remove_absolute(global_folder)
+
+
+func _check(ok: bool, what: String) -> void:
+	if not ok:
+		_failures.append("perfetto hitches test: %s" % what)

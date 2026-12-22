@@ -106,7 +106,7 @@ func game_started() -> void:
 
 ## The game went away.
 func game_stopped() -> void:
-	var lost := _recording
+	var lost := _recording or _receiving
 	_running = false
 	_recording = false
 	_receiving = false
@@ -171,6 +171,8 @@ func _on_state(data: Array) -> void:
 
 
 func _on_record_pressed() -> void:
+	if not _running or _receiving:
+		return
 	if _recording:
 		send.call("perfetto:stop", [])
 		_refresh("Stopping...")
@@ -260,9 +262,9 @@ func _on_show_pressed() -> void:
 ## Buttons from state; `text` as the status, or the last trace when empty.
 func _refresh(text: String) -> void:
 	_record.text = "Stop" if _recording else "Record"
-	_record.disabled = not _running
-	_buffer.editable = _running and not _recording
-	_categories.editable = _running and not _recording
+	_record.disabled = not _running or _receiving
+	_buffer.editable = _running and not _recording and not _receiving
+	_categories.editable = _running and not _recording and not _receiving
 	_open.disabled = _last_path.is_empty()
 	_show.disabled = _last_path.is_empty()
 	if text.is_empty() and not _last_path.is_empty():

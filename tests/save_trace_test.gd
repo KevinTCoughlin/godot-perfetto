@@ -195,6 +195,56 @@ func _initialize() -> void:
 		DirAccess.remove_absolute(valid_path)
 	tab.free()
 
+	# While a trace transfer is active (_receiving), recording controls stay
+	# disabled so pressing the button cannot send duplicate stop/start messages
+	# mid-transfer, and disconnecting mid-transfer reports the lost recording.
+	tab = TabUi.new()
+	var sent_messages: Array[Array] = []
+	tab.send = func(message: String, data: Array) -> void: sent_messages.append([message, data])
+	tab.game_started()
+	sent_messages.clear()
+	tab.received("perfetto:state", [true, true, "v0.0", OK])
+	tab.received("perfetto:trace_begin", [10])
+	_check(tab._record.disabled, "record/stop button is disabled while receiving a trace")
+	_check(not tab._buffer.editable, "buffer spinbox is disabled while receiving a trace")
+	_check(not tab._categories.editable, "categories edit is disabled while receiving a trace")
+	tab._on_record_pressed()
+	_check(
+		sent_messages.is_empty(),
+		(
+			"pressing record/stop during an active transfer must not send messages: %s"
+			% [sent_messages]
+		)
+	)
+	tab.received("perfetto:trace_chunk", [PackedByteArray([1, 2, 3])])
+	_check(tab._record.disabled, "record/stop button stays disabled across chunks")
+	# Even if a trailing state clears _recording before transfer finishes,
+	# controls stay disabled and game_stopped() still reports a lost recording.
+	tab.received("perfetto:state", [false, false, "v0.0", OK])
+	_check(tab._record.disabled, "record/stop stays disabled until trace_end")
+	_check(not tab._buffer.editable, "buffer spinbox stays disabled until trace_end")
+	_check(not tab._categories.editable, "categories edit stays disabled until trace_end")
+	tab._on_record_pressed()
+	_check(sent_messages.is_empty(), "pressing record while still receiving sends nothing")
+	tab.game_stopped()
+	_check(
+		tab._status.text == "The game stopped; its recording went with it.",
+		"stopping mid-transfer reports a lost recording: %s" % tab._status.text
+	)
+	# Completing a transfer re-enables the controls once the game is idle.
+	tab.game_started()
+	tab.received("perfetto:state", [true, true, "v0.0", OK])
+	tab.received("perfetto:trace_begin", [2])
+	tab.received("perfetto:trace_chunk", [PackedByteArray([4, 5])])
+	tab.received("perfetto:trace_end", [])
+	tab.received("perfetto:state", [false, false, "v0.0", OK])
+	_check(not tab._record.disabled, "record button re-enables after transfer finishes")
+	_check(tab._buffer.editable, "buffer spinbox re-enables after transfer finishes")
+	_check(tab._categories.editable, "categories edit re-enables after transfer finishes")
+	if not tab._last_path.is_empty():
+		DirAccess.remove_absolute(tab._last_path)
+	tab.free()
+
 	for failure in _failures:
 		push_error(failure)
 	if _failures.is_empty():

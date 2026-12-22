@@ -1,6 +1,8 @@
+import sqlite3
 import subprocess
 import sys
 import unittest
+from contextlib import closing
 from unittest.mock import patch
 
 from scripts import summarize
@@ -19,6 +21,40 @@ class QueryTest(unittest.TestCase):
             rows = summarize.query("shell", "trace", "select name from slice")
 
         self.assertEqual([row["name"] for row in rows], ["load\rscene", "load\nscene", "load\r\nscene"])
+
+
+class CounterSummaryTest(unittest.TestCase):
+    def test_same_name_with_different_units_keeps_separate_ranges(self):
+        with closing(sqlite3.connect(":memory:")) as db:
+            db.row_factory = sqlite3.Row
+            db.executescript("""
+                create table counter_track(id integer, name text, unit text, type text);
+                create table counter(track_id integer, value real);
+                insert into counter_track values
+                    (1, 'latency', 'ms', 'process_counter_track_event'),
+                    (2, 'latency', 'ns', 'process_counter_track_event');
+                insert into counter values (1, 2), (1, 4), (2, 1000);
+            """)
+
+            def query(_shell, _trace, sql):
+                if "from counter c" not in sql:
+                    return []
+                return [{key: str(value) for key, value in dict(row).items()} for row in db.execute(sql)]
+
+            with (
+                patch("sys.argv", ["summarize.py", __file__]),
+                patch("sys.stdout"),
+                patch.object(summarize, "find_shell", return_value="shell"),
+                patch.object(summarize, "query", side_effect=query),
+                patch.object(summarize, "table") as table,
+            ):
+                self.assertEqual(summarize.main(), 0)
+
+        table.assert_called_once_with(
+            ["name", "unit", "samples", "min", "mean", "max"],
+            [["latency", "ms", "2", "2", "3", "4"], ["latency", "ns", "1", "1000", "1000", "1000"]],
+            left=2,
+        )
 
 
 class FrameSummaryTest(unittest.TestCase):

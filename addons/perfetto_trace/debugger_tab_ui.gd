@@ -29,6 +29,7 @@ var _server := TraceServer.new()
 var _running := false
 var _recording := false
 var _receiving := false
+var _pending := false
 var _incoming := PackedByteArray()
 var _expected := 0
 var _last_path := ""
@@ -97,6 +98,7 @@ func game_started() -> void:
 	_running = true
 	_recording = false
 	_receiving = false
+	_pending = true
 	_expected = 0
 	_incoming = PackedByteArray()
 	_save_error = ""
@@ -110,6 +112,7 @@ func game_stopped() -> void:
 	_running = false
 	_recording = false
 	_receiving = false
+	_pending = false
 	_expected = 0
 	_incoming = PackedByteArray()
 	_save_error = ""
@@ -127,6 +130,7 @@ func received(message: String, data: Array) -> bool:
 			if data.is_empty() or not (data[0] is int) or int(data[0]) < 0:
 				return true
 			_receiving = true
+			_pending = false
 			_expected = int(data[0])
 			_incoming = PackedByteArray()
 			_save_error = ""
@@ -140,6 +144,8 @@ func received(message: String, data: Array) -> bool:
 			if not _receiving:
 				return true
 			_receiving = false
+			_recording = false
+			_pending = false
 			_save()
 		_:
 			return false
@@ -152,6 +158,7 @@ func _on_state(data: Array) -> void:
 	var recording: bool = data[0]
 	var ours: bool = data[1]
 	var error: Error = data[3]
+	_pending = false
 	_recording = recording and ours
 	if error != OK:
 		_save_error = ""
@@ -171,13 +178,16 @@ func _on_state(data: Array) -> void:
 
 
 func _on_record_pressed() -> void:
-	if not _running or _receiving:
+	if not _running or _receiving or _pending:
 		return
 	if _recording:
+		_pending = true
 		send.call("perfetto:stop", [])
 		_refresh("Stopping...")
 		return
+	_pending = true
 	_save_error = ""
+	_refresh("Starting...")
 	var categories := PackedStringArray()
 	for name in _categories.text.split(",", false):
 		if not name.strip_edges().is_empty():
@@ -262,9 +272,9 @@ func _on_show_pressed() -> void:
 ## Buttons from state; `text` as the status, or the last trace when empty.
 func _refresh(text: String) -> void:
 	_record.text = "Stop" if _recording else "Record"
-	_record.disabled = not _running or _receiving
-	_buffer.editable = _running and not _recording and not _receiving
-	_categories.editable = _running and not _recording and not _receiving
+	_record.disabled = not _running or _receiving or _pending
+	_buffer.editable = _running and not _recording and not _receiving and not _pending
+	_categories.editable = _running and not _recording and not _receiving and not _pending
 	_open.disabled = _last_path.is_empty()
 	_show.disabled = _last_path.is_empty()
 	if text.is_empty() and not _last_path.is_empty():

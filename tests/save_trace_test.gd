@@ -245,6 +245,63 @@ func _initialize() -> void:
 		DirAccess.remove_absolute(tab._last_path)
 	tab.free()
 
+	# Pending debugger requests (initial status, start, stop) must disable
+	# recording controls until the game answers so double-clicks cannot send
+	# duplicate start/stop messages, and trace_end must clear _recording even
+	# before the trailing state arrives.
+	tab = TabUi.new()
+	sent_messages.clear()
+	tab.send = func(message: String, data: Array) -> void: sent_messages.append([message, data])
+	tab.game_started()
+	_check(tab._record.disabled, "record button stays disabled until initial status arrives")
+	_check(not tab._buffer.editable, "buffer spinbox stays disabled until initial status arrives")
+	_check(
+		not tab._categories.editable, "categories edit stays disabled until initial status arrives"
+	)
+	sent_messages.clear()
+	tab._on_record_pressed()
+	_check(
+		sent_messages.is_empty(),
+		"pressing record before initial status arrives sends nothing: %s" % [sent_messages]
+	)
+	tab.received("perfetto:state", [false, false, "v0.0", OK])
+	_check(not tab._record.disabled, "record button enables once initial status arrives")
+
+	tab._on_record_pressed()
+	_check(sent_messages.size() == 1 and sent_messages[0][0] == "perfetto:start", "sends start")
+	_check(tab._record.disabled, "record button disables while start request is pending")
+	_check(not tab._buffer.editable, "buffer spinbox disables while start request is pending")
+	_check(not tab._categories.editable, "categories edit disables while start request is pending")
+	tab._on_record_pressed()
+	_check(
+		sent_messages.size() == 1,
+		"second press while start is pending must not send duplicate start: %s" % [sent_messages]
+	)
+
+	tab.received("perfetto:state", [true, true, "v0.0", OK])
+	_check(not tab._record.disabled and tab._record.text == "Stop", "stop button enables on start")
+	sent_messages.clear()
+	tab._on_record_pressed()
+	_check(sent_messages.size() == 1 and sent_messages[0][0] == "perfetto:stop", "sends stop")
+	_check(tab._record.disabled, "stop button disables while stop request is pending")
+	tab._on_record_pressed()
+	_check(
+		sent_messages.size() == 1,
+		"second press while stop is pending must not send duplicate stop: %s" % [sent_messages]
+	)
+
+	tab.received("perfetto:trace_begin", [2])
+	tab.received("perfetto:trace_chunk", [PackedByteArray([6, 7])])
+	tab.received("perfetto:trace_end", [])
+	_check(not tab._recording, "trace_end clears recording before trailing state arrives")
+	_check(
+		tab._record.text == "Record",
+		"record button does not revert to Stop between trace_end and trailing state"
+	)
+	if not tab._last_path.is_empty():
+		DirAccess.remove_absolute(tab._last_path)
+	tab.free()
+
 	for failure in _failures:
 		push_error(failure)
 	if _failures.is_empty():

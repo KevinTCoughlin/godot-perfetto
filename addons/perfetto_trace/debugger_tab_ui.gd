@@ -31,6 +31,7 @@ var _recording := false
 var _incoming := PackedByteArray()
 var _expected := 0
 var _last_path := ""
+var _last_size := 0
 var _save_error := ""
 
 
@@ -185,6 +186,7 @@ func _save() -> void:
 	while FileAccess.file_exists(path):
 		taken += 1
 		path = "%s/trace_%s_%d.perfetto-trace" % [TRACE_DIR, stamp, taken]
+	var size := _incoming.size()
 	var error := write_trace(path, _incoming)
 	_expected = 0
 	_incoming = PackedByteArray()
@@ -194,6 +196,7 @@ func _save() -> void:
 		return
 	_save_error = ""
 	_last_path = ProjectSettings.globalize_path(path)
+	_last_size = size
 	_refresh("")
 	trace_saved.emit(_last_path)
 
@@ -219,7 +222,16 @@ static func write_trace(path: String, bytes: PackedByteArray) -> Error:
 
 
 func _on_open_pressed() -> void:
-	var bytes := FileAccess.get_file_as_bytes(_last_path)
+	var file := FileAccess.open(_last_path, FileAccess.READ)
+	if file == null:
+		_refresh("Could not read %s: %s." % [_last_path, error_string(FileAccess.get_open_error())])
+		return
+	var length := file.get_length()
+	var bytes := file.get_buffer(length)
+	file.close()
+	if bytes.size() != length:
+		_refresh("Could not read %s: %s." % [_last_path, error_string(ERR_FILE_CANT_READ)])
+		return
 	var address := _server.serve(bytes, _last_path.get_file())
 	if address.is_empty():
 		_refresh("Port 9001 is in use: open %s at ui.perfetto.dev by hand." % _last_path)
@@ -241,8 +253,7 @@ func _refresh(text: String) -> void:
 	_open.disabled = _last_path.is_empty()
 	_show.disabled = _last_path.is_empty()
 	if text.is_empty() and not _last_path.is_empty():
-		var size := FileAccess.get_file_as_bytes(_last_path).size()
-		text = "Saved %s (%s)." % [_last_path, _megabytes(size, 0)]
+		text = "Saved %s (%s)." % [_last_path, _megabytes(_last_size, 0)]
 	_status.text = text
 
 

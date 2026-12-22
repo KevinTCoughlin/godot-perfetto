@@ -254,6 +254,9 @@ echo "== PerfettoFrames disconnects its signals on tree exit"
 echo "== PerfettoHitches cleans up failed saves and backs off retries"
 "$GODOT_BIN" --headless --path "$REPO_ROOT" --script res://tests/perfetto_hitches_test.gd
 
+echo "== Trace fallback rejects invalid category names without the native library"
+"$GODOT_BIN" --headless --path "$REPO_ROOT" --script res://tests/trace_fallback_test.gd
+
 echo "== the tab does not call a trace cut short saved"
 # A file size limit stands in for a full disk: writes past it fail with
 # EFBIG (SIGXFSZ ignored), as a full disk's fail with ENOSPC.

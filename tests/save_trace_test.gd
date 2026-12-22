@@ -26,11 +26,22 @@ func _initialize() -> void:
 		"a trace over the limit is not written"
 	)
 	_check(
+		not FileAccess.file_exists("user://big.perfetto-trace"),
+		"a truncated trace file is removed after a failed write"
+	)
+	_check(
 		TabUi.write_trace("user://missing/dir/x.perfetto-trace", small) != OK,
 		"a file that cannot be opened"
 	)
 
 	# The tab itself, sent a trace too big to write.
+	var trace_dir := ProjectSettings.globalize_path(TabUi.TRACE_DIR)
+	var before_files := (
+		DirAccess.get_files_at(trace_dir)
+		if DirAccess.dir_exists_absolute(trace_dir)
+		else PackedStringArray()
+	)
+	before_files.sort()
 	var tab := TabUi.new()
 	var saved: PackedStringArray = []
 	tab.trace_saved.connect(func(path: String) -> void: saved.append(path))
@@ -42,6 +53,13 @@ func _initialize() -> void:
 	# The game always follows trace_end with its stopped state.
 	_check(tab.received("perfetto:state", [false, false, "v0.0", OK]), "state after failed save")
 	_check(saved.is_empty(), "the tab did not report a trace saved")
+	var after_files := (
+		DirAccess.get_files_at(trace_dir)
+		if DirAccess.dir_exists_absolute(trace_dir)
+		else PackedStringArray()
+	)
+	after_files.sort()
+	_check(after_files == before_files, "a failed tab save leaves no partial trace behind")
 	_check(
 		tab._status.text.begins_with("Could not write "),
 		"write error survives the trailing state: %s" % tab._status.text

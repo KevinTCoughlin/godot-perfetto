@@ -200,7 +200,8 @@ func _save() -> void:
 
 ## Writes `bytes` to `path`. Not OK unless the whole of it is in the file: a
 ## full disk can refuse the last of a write only when the file is closed, so
-## the file's length is the one sure sign.
+## the file's length is the one sure sign. Any truncated file is removed on
+## failure.
 static func write_trace(path: String, bytes: PackedByteArray) -> Error:
 	var file := FileAccess.open(path, FileAccess.WRITE)
 	if file == null:
@@ -208,7 +209,11 @@ static func write_trace(path: String, bytes: PackedByteArray) -> Error:
 	var stored := file.store_buffer(bytes)
 	file.close()
 	file = FileAccess.open(path, FileAccess.READ)
-	if not stored or file == null or file.get_length() != bytes.size():
+	var ok := stored and file != null and file.get_length() == bytes.size()
+	if file != null:
+		file.close()
+	if not ok:
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
 		return ERR_FILE_CANT_WRITE
 	return OK
 

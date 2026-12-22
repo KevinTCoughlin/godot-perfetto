@@ -107,7 +107,7 @@ func _answer(client: StreamPeerTCP, request: String) -> bool:
 	var lines := request.get_slice("\r\n\r\n", 0).split("\r\n")
 	var first := lines[0].split(" ")
 	var method := first[0] if first.size() > 0 else ""
-	var path := first[1].uri_decode() if first.size() > 1 else ""
+	var raw_path := first[1] if first.size() > 1 else ""
 	var hosts := PackedStringArray()
 	for line in lines.slice(1):
 		if line.to_lower().begins_with("host:"):
@@ -133,7 +133,7 @@ func _answer(client: StreamPeerTCP, request: String) -> bool:
 			)
 		)
 		return false
-	if method != "GET" or path != "/" + _file_name:
+	if method != "GET" or _decode_path(raw_path) != ("/" + _file_name).to_utf8_buffer():
 		_reply(client, "404 Not Found")
 		return false
 	var head := (
@@ -154,3 +154,39 @@ func _reply(client: StreamPeerTCP, status: String) -> void:
 	client.put_data(
 		("HTTP/1.1 %s\r\nContent-Length: 0\r\nConnection: close\r\n\r\n" % status).to_utf8_buffer()
 	)
+
+
+## Decodes percent-encoded bytes from a request path per RFC 3986 without
+## turning '+' into a space, truncating on %00, or logging UTF-8 errors.
+## Returns an empty array on malformed escapes or non-ASCII characters.
+static func _decode_path(raw: String) -> PackedByteArray:
+	var out := PackedByteArray()
+	var index := 0
+	var length := raw.length()
+	while index < length:
+		var code := raw.unicode_at(index)
+		if code == 37:  # '%'
+			if index + 2 >= length:
+				return PackedByteArray()
+			var hi := _hex_value(raw.unicode_at(index + 1))
+			var lo := _hex_value(raw.unicode_at(index + 2))
+			if hi < 0 or lo < 0:
+				return PackedByteArray()
+			out.append((hi << 4) | lo)
+			index += 3
+		elif code >= 128:
+			return PackedByteArray()
+		else:
+			out.append(code)
+			index += 1
+	return out
+
+
+static func _hex_value(code: int) -> int:
+	if code >= 48 and code <= 57:  # '0'-'9'
+		return code - 48
+	if code >= 65 and code <= 70:  # 'A'-'F'
+		return code - 55
+	if code >= 97 and code <= 102:  # 'a'-'f'
+		return code - 87
+	return -1

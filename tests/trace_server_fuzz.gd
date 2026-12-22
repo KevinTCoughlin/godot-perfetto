@@ -68,6 +68,7 @@ func run(fuzz_seed := 1, requests := 300) -> PackedStringArray:
 		_failures.append("fuzz: could not listen on 127.0.0.1:9001")
 	else:
 		_check_oversized_complete_request(server, trace)
+		_check_path_decoding(server, trace)
 	for index in requests:
 		if not server.is_serving() and server.serve(trace, NAME).is_empty():
 			_failures.append("fuzz: could not listen on 127.0.0.1:9001")
@@ -202,6 +203,51 @@ func _check_oversized_complete_request(server: RefCounted, trace: PackedByteArra
 	var split := ok_answer.get_string_from_ascii().find("\r\n\r\n")
 	if not ok_status.begins_with("HTTP/1.1 200") or ok_answer.slice(split + 4) != trace:
 		_failures.append("fuzz max-size request: got %s; want 200 with full trace" % ok_status)
+
+
+## Path matching must use RFC 3986 percent-decoding without logging UTF-8
+## errors, truncating on %00, or translating '+' to spaces.
+func _check_path_decoding(server: RefCounted, trace: PackedByteArray) -> void:
+	if not server.is_serving() and server.serve(trace, NAME).is_empty():
+		_failures.append("fuzz path decoding: could not listen on 127.0.0.1:9001")
+		return
+	var rejected := [
+		["/%FF", HOST, "invalid percent-encoded UTF-8"],
+		["/%C0%AF", "rebound.example:9001", "invalid percent-encoded UTF-8 with wrong host"],
+		["/a%20trace.perfetto-trace%00evil", HOST, "encoded NUL byte suffix"],
+		["/a+trace.perfetto-trace", HOST, "plus sign must not match space"],
+	]
+	for entry: Array in rejected:
+		var raw := ("GET %s HTTP/1.1\r\nHost: %s\r\n\r\n" % [entry[0], entry[1]]).to_ascii_buffer()
+		var answer := _exchange(server, [raw], 5000)
+		var status := answer.slice(0, 12).get_string_from_ascii()
+		if not status.begins_with("HTTP/1.1 404") or not server.is_serving():
+			_failures.append(
+				(
+					"fuzz path (%s): got %s (serving=%s); want 404 and keep serving"
+					% [entry[2], status, server.is_serving()]
+				)
+			)
+
+	for file_case: Array in [
+		["trace+1.perfetto-trace", "/trace+1.perfetto-trace", "literal plus in filename"],
+		["tést.perfetto-trace", "/t%C3%A9st.perfetto-trace", "UTF-8 filename"],
+	]:
+		if server.serve(trace, file_case[0]).is_empty():
+			_failures.append("fuzz path (%s): could not listen" % file_case[2])
+			return
+		var raw := ("GET %s HTTP/1.1\r\nHost: %s\r\n\r\n" % [file_case[1], HOST]).to_ascii_buffer()
+		var answer := _exchange(server, [raw], 5000)
+		var status := answer.slice(0, 12).get_string_from_ascii()
+		var split := answer.get_string_from_ascii().find("\r\n\r\n")
+		if (
+			not status.begins_with("HTTP/1.1 200")
+			or answer.slice(split + 4) != trace
+			or server.is_serving()
+		):
+			_failures.append(
+				"fuzz path (%s): got %s; want 200 with full trace" % [file_case[2], status]
+			)
 
 
 ## A header line of random bytes, never a line break.

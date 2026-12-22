@@ -89,6 +89,7 @@ if record_android -x cpu -x heap -p com.example.game; then
 	echo "record_android.sh took -x cpu with -x heap" >&2
 	exit 1
 fi
+(cd "$REPO_ROOT" && "$PYTHON" -B -m unittest tests/test_record_android.py)
 
 # The first headless run imports assets; it exits before any script runs.
 "$GODOT_BIN" --headless --path "$REPO_ROOT" --import >/dev/null 2>&1 || true

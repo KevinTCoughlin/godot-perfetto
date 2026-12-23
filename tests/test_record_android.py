@@ -3,6 +3,7 @@
 # SPDX-License-Identifier: MIT
 
 import os
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -11,6 +12,7 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parent.parent
 SCRIPT = REPO_ROOT / "scripts" / "record_android.sh"
 FAKE_ADB = REPO_ROOT / "tests" / "fake_adb.sh"
+BASH = "/bin/bash" if os.path.exists("/bin/bash") else (shutil.which("bash") or "bash")
 
 
 class RecordAndroidDurationTest(unittest.TestCase):
@@ -21,7 +23,7 @@ class RecordAndroidDurationTest(unittest.TestCase):
         env["ADB"] = str(FAKE_ADB)
         env["FAKE_ADB_CONFIG"] = str(config)
         result = subprocess.run(
-            ["/bin/bash", str(SCRIPT), "-o", str(out), *args],
+            [BASH, str(SCRIPT), "-o", str(out), *args],
             capture_output=True,
             text=True,
             env=env,
@@ -84,7 +86,7 @@ class RecordAndroidDurationTest(unittest.TestCase):
             for label, cfg_text, extra_args in cases:
                 with self.subTest(label=label):
                     custom_cfg = work / f"{label}.pbtxt"
-                    custom_cfg.write_text(cfg_text)
+                    custom_cfg.write_text(cfg_text, newline="\n")
                     sent_cfg = work / "android.pbtxt"
                     sent_cfg.unlink(missing_ok=True)
                     result, _ = self._run(work, "-c", str(custom_cfg), *extra_args)
@@ -107,7 +109,8 @@ class RecordAndroidDurationTest(unittest.TestCase):
                 '      enabled_categories: "game"\n'
                 '    }\n'
                 '  }\n'
-                '}\n'
+                '}\n',
+                newline="\n",
             )
             result, sent_cfg = self._run(work, "-c", str(custom_cfg), "-g", "ai", "-g", "physics")
             self.assertEqual(result.returncode, 0, result.stderr)
@@ -124,7 +127,8 @@ class RecordAndroidDurationTest(unittest.TestCase):
                 "# duration_ms: 99999\n"
                 "  duration_ms: 10000\n"
                 "duration_ms : 20000\n"
-                'data_sources { config { name: "track_event" } }\n'
+                'data_sources { config { name: "track_event" } }\n',
+                newline="\n",
             )
             result, sent_cfg = self._run(work, "-c", str(custom_cfg), "-t", "5")
             self.assertEqual(result.returncode, 0, result.stderr)
@@ -156,14 +160,15 @@ class RecordAndroidDurationTest(unittest.TestCase):
                 '    printf "partial"\n'
                 "    exit 1\n"
                 "    ;;\n"
-                "esac\n"
+                "esac\n",
+                newline="\n",
             )
             failing_adb.chmod(0o755)
             env = os.environ.copy()
             env["ADB"] = str(failing_adb)
             env["RM_LOG"] = str(rm_log)
             result = subprocess.run(
-                ["/bin/bash", str(SCRIPT), "-o", str(out), "-t", "2"],
+                [BASH, str(SCRIPT), "-o", str(out), "-t", "2"],
                 capture_output=True,
                 text=True,
                 env=env,
@@ -188,14 +193,15 @@ class RecordAndroidDurationTest(unittest.TestCase):
                 '  echo "error: no devices/emulators found" >&2\n'
                 "  exit 1\n"
                 "fi\n"
-                "exit 0\n"
+                "exit 0\n",
+                newline="\n",
             )
             failing_adb.chmod(0o755)
             env = os.environ.copy()
             env["ADB"] = str(failing_adb)
             env["CALL_LOG"] = str(call_log)
             result = subprocess.run(
-                ["/bin/bash", str(SCRIPT), "-o", str(out), "-t", "2", "-p", "com.example.game"],
+                [BASH, str(SCRIPT), "-o", str(out), "-t", "2", "-p", "com.example.game"],
                 capture_output=True,
                 text=True,
                 env=env,

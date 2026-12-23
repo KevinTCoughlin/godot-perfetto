@@ -174,11 +174,12 @@ func _expected(
 ## with 431 even when it arrives whole with its terminating blank line.
 func _check_oversized_complete_request(server: RefCounted, trace: PackedByteArray) -> void:
 	var prefix := ("GET /%s HTTP/1.1\r\nHost: %s\r\n" % [NAME.uri_encode(), HOST]).to_ascii_buffer()
-	var pad := ("X-Pad: %s\r\n" % "a".repeat(200)).to_ascii_buffer()
+	var header_prefix := "X-Pad: ".to_ascii_buffer()
 	var oversized := prefix.duplicate()
-	while oversized.size() + 2 <= TraceServer.MAX_REQUEST:
-		oversized.append_array(pad)
-	oversized.append_array("\r\n".to_ascii_buffer())
+	var over_remaining := TraceServer.MAX_REQUEST + 1 - oversized.size() - header_prefix.size() - 4
+	oversized.append_array(header_prefix)
+	oversized.append_array("a".repeat(over_remaining).to_ascii_buffer())
+	oversized.append_array("\r\n\r\n".to_ascii_buffer())
 
 	var answer := _exchange(server, [oversized], 5000)
 	var status := answer.slice(0, 12).get_string_from_ascii()
@@ -193,7 +194,6 @@ func _check_oversized_complete_request(server: RefCounted, trace: PackedByteArra
 
 	# A request right at MAX_REQUEST bytes is still accepted.
 	var exact := prefix.duplicate()
-	var header_prefix := "X-Pad: ".to_ascii_buffer()
 	var remaining := TraceServer.MAX_REQUEST - exact.size() - header_prefix.size() - 4
 	exact.append_array(header_prefix)
 	exact.append_array("a".repeat(remaining).to_ascii_buffer())

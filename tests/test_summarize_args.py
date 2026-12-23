@@ -30,6 +30,37 @@ class SummarizeArgsTest(unittest.TestCase):
             finally:
                 os.chdir(previous)
 
+    def test_rejects_negative_max_over_before_opening_trace(self):
+        argv = ["summarize.py", __file__, "--frame", "frame", "--max-over", "-1"]
+        frames = [dict(n="1", over="0", p50="1000000", p99="1000000", longest="1000000")]
+        stderr = io.StringIO()
+        with (
+            patch.object(sys, "argv", argv),
+            patch.object(sys, "stdout"),
+            contextlib.redirect_stderr(stderr),
+            patch.object(summarize, "find_shell", return_value="fake-shell") as find_shell,
+            patch.object(summarize, "query", side_effect=[[], [], frames, []]),
+        ):
+            with self.assertRaises(SystemExit) as exit_result:
+                summarize.main()
+        self.assertEqual(exit_result.exception.code, 2)
+        self.assertIn("--max-over must be nonnegative", stderr.getvalue())
+        find_shell.assert_not_called()
+
+    def test_zero_max_over_allows_no_over_budget_frames(self):
+        argv = ["summarize.py", __file__, "--frame", "frame", "--max-over", "0"]
+        for over in (0, 1):
+            with self.subTest(over=over):
+                duration = "20000000" if over else "1000000"
+                frames = [dict(n="1", over=str(over), p50=duration, p99=duration, longest=duration)]
+                with (
+                    patch.object(sys, "argv", argv),
+                    patch.object(sys, "stdout"),
+                    patch.object(summarize, "find_shell", return_value="fake-shell"),
+                    patch.object(summarize, "query", side_effect=[[], [], frames, []]),
+                ):
+                    self.assertEqual(summarize.main(), over)
+
     def test_rejects_nonfinite_frame_budget_before_opening_trace(self):
         for budget in ("nan", "inf", "-inf", "1e308"):
             with self.subTest(budget=budget):

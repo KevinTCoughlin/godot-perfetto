@@ -89,6 +89,7 @@ if record_android -x cpu -x heap -p com.example.game; then
 	echo "record_android.sh took -x cpu with -x heap" >&2
 	exit 1
 fi
+(cd "$REPO_ROOT" && "$PYTHON" -B -m unittest tests/test_record_android.py)
 
 # The first headless run imports assets; it exits before any script runs.
 "$GODOT_BIN" --headless --path "$REPO_ROOT" --import >/dev/null 2>&1 || true
@@ -246,6 +247,15 @@ echo "== a recording started and collected over the debugger connection"
 # The same again, through the editor tab's controls.
 "$PYTHON" "$REPO_ROOT/tests/expect.py" "$TOOLS/trace_processor_shell" "$USER_DIR/debugger_tab.perfetto-trace" \
 	--wrapped debugger_frame:game
+
+echo "== PerfettoFrames disconnects its signals on tree exit"
+"$GODOT_BIN" --headless --path "$REPO_ROOT" --script res://tests/perfetto_frames_test.gd
+
+echo "== PerfettoHitches cleans up failed saves and backs off retries"
+"$GODOT_BIN" --headless --path "$REPO_ROOT" --script res://tests/perfetto_hitches_test.gd
+
+echo "== Trace fallback rejects invalid category names without the native library"
+"$GODOT_BIN" --headless --path "$REPO_ROOT" --script res://tests/trace_fallback_test.gd
 
 echo "== the tab does not call a trace cut short saved"
 # A file size limit stands in for a full disk: writes past it fail with

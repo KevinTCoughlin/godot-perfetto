@@ -26,11 +26,22 @@ func _initialize() -> void:
 		"a trace over the limit is not written"
 	)
 	_check(
+		not FileAccess.file_exists("user://big.perfetto-trace"),
+		"a truncated trace file is removed after a failed write"
+	)
+	_check(
 		TabUi.write_trace("user://missing/dir/x.perfetto-trace", small) != OK,
 		"a file that cannot be opened"
 	)
 
 	# The tab itself, sent a trace too big to write.
+	var trace_dir := ProjectSettings.globalize_path(TabUi.TRACE_DIR)
+	var before_files := (
+		DirAccess.get_files_at(trace_dir)
+		if DirAccess.dir_exists_absolute(trace_dir)
+		else PackedStringArray()
+	)
+	before_files.sort()
 	var tab := TabUi.new()
 	var saved: PackedStringArray = []
 	tab.trace_saved.connect(func(path: String) -> void: saved.append(path))
@@ -42,6 +53,13 @@ func _initialize() -> void:
 	# The game always follows trace_end with its stopped state.
 	_check(tab.received("perfetto:state", [false, false, "v0.0", OK]), "state after failed save")
 	_check(saved.is_empty(), "the tab did not report a trace saved")
+	var after_files := (
+		DirAccess.get_files_at(trace_dir)
+		if DirAccess.dir_exists_absolute(trace_dir)
+		else PackedStringArray()
+	)
+	after_files.sort()
+	_check(after_files == before_files, "a failed tab save leaves no partial trace behind")
 	_check(
 		tab._status.text.begins_with("Could not write "),
 		"write error survives the trailing state: %s" % tab._status.text
@@ -104,6 +122,184 @@ func _initialize() -> void:
 		tab._status.text == "Recording. Perfetto SDK v0.0.",
 		"new recording clears save error: %s" % tab._status.text
 	)
+
+	# Opening a saved trace that was deleted reports a read error instead of
+	# serving empty bytes, and idle state refreshes do not re-read the file.
+	var deleted_trace := PackedByteArray()
+	deleted_trace.resize(131072)
+	saved.clear()
+	tab.received("perfetto:trace_begin", [deleted_trace.size()])
+	tab.received("perfetto:trace_chunk", [deleted_trace])
+	tab.received("perfetto:trace_end", [])
+	tab.received("perfetto:state", [false, false, "v0.0", OK])
+	_check(saved.size() == 1, "saved trace before deletion")
+	if saved.size() == 1:
+		DirAccess.remove_absolute(saved[0])
+		tab.received("perfetto:state", [false, false, "v0.0", OK])
+		_check(
+			tab._status.text.ends_with("(0.1 MiB)."),
+			"idle refresh keeps recorded trace size without re-reading disk: %s" % tab._status.text
+		)
+		var blocker := TCPServer.new()
+		var blocked := blocker.listen(TabUi.TraceServer.PORT, "127.0.0.1") == OK
+		tab._on_open_pressed()
+		if blocked:
+			blocker.stop()
+		_check(
+			tab._status.text.begins_with("Could not read "),
+			"opening a missing trace reports a read error: %s" % tab._status.text
+		)
+		_check(not tab._server.is_serving(), "opening a missing trace does not start the server")
+	tab.free()
+
+	# A stray trace_end or trace_chunk with no active transfer (or after the
+	# game stopped/restarted mid-transfer) must not write a 0-byte trace file
+	# or overwrite the previous saved trace.
+	tab = TabUi.new()
+	saved.clear()
+	tab.trace_saved.connect(func(path: String) -> void: saved.append(path))
+	tab.game_started()
+	var valid_trace := PackedByteArray([7, 8, 9])
+	tab.received("perfetto:trace_begin", [valid_trace.size()])
+	tab.received("perfetto:trace_chunk", [valid_trace])
+	tab.received("perfetto:trace_end", [])
+	tab.received("perfetto:state", [false, false, "v0.0", OK])
+	_check(saved.size() == 1, "baseline trace saved before stray transfer messages")
+	var valid_path := saved[0] if saved.size() == 1 else ""
+	var before_stray := DirAccess.get_files_at(trace_dir)
+	before_stray.sort()
+
+	# Duplicate/stray trace_end after save must be ignored.
+	tab.received("perfetto:trace_end", [])
+	# Stray trace_chunk without trace_begin must be ignored.
+	tab.received("perfetto:trace_chunk", [PackedByteArray([1, 2])])
+	# An interrupted transfer followed by game_stopped() and a trailing trace_end.
+	tab.received("perfetto:trace_begin", [10])
+	tab.received("perfetto:trace_chunk", [PackedByteArray([1, 2, 3])])
+	tab.game_stopped()
+	tab.received("perfetto:trace_end", [])
+	# An interrupted transfer followed by game_started() must discard prior chunks.
+	tab.game_started()
+	tab.received("perfetto:trace_begin", [4])
+	tab.received("perfetto:trace_chunk", [PackedByteArray([1, 2, 3, 4])])
+	tab.game_started()
+	tab.received("perfetto:trace_end", [])
+
+	var after_stray := DirAccess.get_files_at(trace_dir)
+	after_stray.sort()
+	_check(saved.size() == 1, "stray trace_end must not emit trace_saved (%d)" % saved.size())
+	_check(after_stray == before_stray, "stray trace_end must not create empty files on disk")
+	_check(tab._last_path == valid_path, "stray trace_end must preserve previous _last_path")
+	_check(tab._incoming.is_empty(), "stray chunks and restarts leave _incoming empty")
+	if not valid_path.is_empty():
+		DirAccess.remove_absolute(valid_path)
+	tab.free()
+
+	# While a trace transfer is active (_receiving), recording controls stay
+	# disabled so pressing the button cannot send duplicate stop/start messages
+	# mid-transfer, and disconnecting mid-transfer reports the lost recording.
+	tab = TabUi.new()
+	var sent_messages: Array[Array] = []
+	tab.send = func(message: String, data: Array) -> void: sent_messages.append([message, data])
+	tab.game_started()
+	sent_messages.clear()
+	tab.received("perfetto:state", [true, true, "v0.0", OK])
+	tab.received("perfetto:trace_begin", [10])
+	_check(tab._record.disabled, "record/stop button is disabled while receiving a trace")
+	_check(not tab._buffer.editable, "buffer spinbox is disabled while receiving a trace")
+	_check(not tab._categories.editable, "categories edit is disabled while receiving a trace")
+	tab._on_record_pressed()
+	_check(
+		sent_messages.is_empty(),
+		(
+			"pressing record/stop during an active transfer must not send messages: %s"
+			% [sent_messages]
+		)
+	)
+	tab.received("perfetto:trace_chunk", [PackedByteArray([1, 2, 3])])
+	_check(tab._record.disabled, "record/stop button stays disabled across chunks")
+	# Even if a trailing state clears _recording before transfer finishes,
+	# controls stay disabled and game_stopped() still reports a lost recording.
+	tab.received("perfetto:state", [false, false, "v0.0", OK])
+	_check(tab._record.disabled, "record/stop stays disabled until trace_end")
+	_check(not tab._buffer.editable, "buffer spinbox stays disabled until trace_end")
+	_check(not tab._categories.editable, "categories edit stays disabled until trace_end")
+	tab._on_record_pressed()
+	_check(sent_messages.is_empty(), "pressing record while still receiving sends nothing")
+	tab.game_stopped()
+	_check(
+		tab._status.text == "The game stopped; its recording went with it.",
+		"stopping mid-transfer reports a lost recording: %s" % tab._status.text
+	)
+	# Completing a transfer re-enables the controls once the game is idle.
+	tab.game_started()
+	tab.received("perfetto:state", [true, true, "v0.0", OK])
+	tab.received("perfetto:trace_begin", [2])
+	tab.received("perfetto:trace_chunk", [PackedByteArray([4, 5])])
+	tab.received("perfetto:trace_end", [])
+	tab.received("perfetto:state", [false, false, "v0.0", OK])
+	_check(not tab._record.disabled, "record button re-enables after transfer finishes")
+	_check(tab._buffer.editable, "buffer spinbox re-enables after transfer finishes")
+	_check(tab._categories.editable, "categories edit re-enables after transfer finishes")
+	if not tab._last_path.is_empty():
+		DirAccess.remove_absolute(tab._last_path)
+	tab.free()
+
+	# Pending debugger requests (initial status, start, stop) must disable
+	# recording controls until the game answers so double-clicks cannot send
+	# duplicate start/stop messages, and trace_end must clear _recording even
+	# before the trailing state arrives.
+	tab = TabUi.new()
+	sent_messages.clear()
+	tab.send = func(message: String, data: Array) -> void: sent_messages.append([message, data])
+	tab.game_started()
+	_check(tab._record.disabled, "record button stays disabled until initial status arrives")
+	_check(not tab._buffer.editable, "buffer spinbox stays disabled until initial status arrives")
+	_check(
+		not tab._categories.editable, "categories edit stays disabled until initial status arrives"
+	)
+	sent_messages.clear()
+	tab._on_record_pressed()
+	_check(
+		sent_messages.is_empty(),
+		"pressing record before initial status arrives sends nothing: %s" % [sent_messages]
+	)
+	tab.received("perfetto:state", [false, false, "v0.0", OK])
+	_check(not tab._record.disabled, "record button enables once initial status arrives")
+
+	tab._on_record_pressed()
+	_check(sent_messages.size() == 1 and sent_messages[0][0] == "perfetto:start", "sends start")
+	_check(tab._record.disabled, "record button disables while start request is pending")
+	_check(not tab._buffer.editable, "buffer spinbox disables while start request is pending")
+	_check(not tab._categories.editable, "categories edit disables while start request is pending")
+	tab._on_record_pressed()
+	_check(
+		sent_messages.size() == 1,
+		"second press while start is pending must not send duplicate start: %s" % [sent_messages]
+	)
+
+	tab.received("perfetto:state", [true, true, "v0.0", OK])
+	_check(not tab._record.disabled and tab._record.text == "Stop", "stop button enables on start")
+	sent_messages.clear()
+	tab._on_record_pressed()
+	_check(sent_messages.size() == 1 and sent_messages[0][0] == "perfetto:stop", "sends stop")
+	_check(tab._record.disabled, "stop button disables while stop request is pending")
+	tab._on_record_pressed()
+	_check(
+		sent_messages.size() == 1,
+		"second press while stop is pending must not send duplicate stop: %s" % [sent_messages]
+	)
+
+	tab.received("perfetto:trace_begin", [2])
+	tab.received("perfetto:trace_chunk", [PackedByteArray([6, 7])])
+	tab.received("perfetto:trace_end", [])
+	_check(not tab._recording, "trace_end clears recording before trailing state arrives")
+	_check(
+		tab._record.text == "Record",
+		"record button does not revert to Stop between trace_end and trailing state"
+	)
+	if not tab._last_path.is_empty():
+		DirAccess.remove_absolute(tab._last_path)
 	tab.free()
 
 	for failure in _failures:

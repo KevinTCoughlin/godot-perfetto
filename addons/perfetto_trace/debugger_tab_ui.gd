@@ -28,9 +28,12 @@ var _server := TraceServer.new()
 
 var _running := false
 var _recording := false
+var _receiving := false
+var _pending := false
 var _incoming := PackedByteArray()
 var _expected := 0
 var _last_path := ""
+var _last_size := 0
 var _save_error := ""
 
 
@@ -94,6 +97,10 @@ func _exit_tree() -> void:
 func game_started() -> void:
 	_running = true
 	_recording = false
+	_receiving = false
+	_pending = true
+	_expected = 0
+	_incoming = PackedByteArray()
 	_save_error = ""
 	_refresh("Asking the game...")
 	send.call("perfetto:status", [])
@@ -101,9 +108,11 @@ func game_started() -> void:
 
 ## The game went away.
 func game_stopped() -> void:
-	var lost := _recording
+	var lost := _recording or _receiving
 	_running = false
 	_recording = false
+	_receiving = false
+	_pending = false
 	_expected = 0
 	_incoming = PackedByteArray()
 	_save_error = ""
@@ -118,14 +127,25 @@ func received(message: String, data: Array) -> bool:
 		"perfetto:state":
 			_on_state(data)
 		"perfetto:trace_begin":
-			_expected = data[0]
+			if data.is_empty() or not (data[0] is int) or int(data[0]) < 0:
+				return true
+			_receiving = true
+			_pending = false
+			_expected = int(data[0])
 			_incoming = PackedByteArray()
 			_save_error = ""
 			_refresh("Receiving the trace...")
 		"perfetto:trace_chunk":
+			if not _receiving or data.is_empty() or not (data[0] is PackedByteArray):
+				return true
 			_incoming.append_array(data[0])
 			_refresh("Receiving the trace: %s" % _megabytes(_incoming.size(), _expected))
 		"perfetto:trace_end":
+			if not _receiving:
+				return true
+			_receiving = false
+			_recording = false
+			_pending = false
 			_save()
 		_:
 			return false
@@ -138,6 +158,7 @@ func _on_state(data: Array) -> void:
 	var recording: bool = data[0]
 	var ours: bool = data[1]
 	var error: Error = data[3]
+	_pending = false
 	_recording = recording and ours
 	if error != OK:
 		_save_error = ""
@@ -157,11 +178,16 @@ func _on_state(data: Array) -> void:
 
 
 func _on_record_pressed() -> void:
+	if not _running or _receiving or _pending:
+		return
 	if _recording:
+		_pending = true
 		send.call("perfetto:stop", [])
 		_refresh("Stopping...")
 		return
+	_pending = true
 	_save_error = ""
+	_refresh("Starting...")
 	var categories := PackedStringArray()
 	for name in _categories.text.split(",", false):
 		if not name.strip_edges().is_empty():
@@ -185,6 +211,7 @@ func _save() -> void:
 	while FileAccess.file_exists(path):
 		taken += 1
 		path = "%s/trace_%s_%d.perfetto-trace" % [TRACE_DIR, stamp, taken]
+	var size := _incoming.size()
 	var error := write_trace(path, _incoming)
 	_expected = 0
 	_incoming = PackedByteArray()
@@ -194,13 +221,15 @@ func _save() -> void:
 		return
 	_save_error = ""
 	_last_path = ProjectSettings.globalize_path(path)
+	_last_size = size
 	_refresh("")
 	trace_saved.emit(_last_path)
 
 
 ## Writes `bytes` to `path`. Not OK unless the whole of it is in the file: a
 ## full disk can refuse the last of a write only when the file is closed, so
-## the file's length is the one sure sign.
+## the file's length is the one sure sign. Any truncated file is removed on
+## failure.
 static func write_trace(path: String, bytes: PackedByteArray) -> Error:
 	var file := FileAccess.open(path, FileAccess.WRITE)
 	if file == null:
@@ -208,13 +237,26 @@ static func write_trace(path: String, bytes: PackedByteArray) -> Error:
 	var stored := file.store_buffer(bytes)
 	file.close()
 	file = FileAccess.open(path, FileAccess.READ)
-	if not stored or file == null or file.get_length() != bytes.size():
+	var ok := stored and file != null and file.get_length() == bytes.size()
+	if file != null:
+		file.close()
+	if not ok:
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
 		return ERR_FILE_CANT_WRITE
 	return OK
 
 
 func _on_open_pressed() -> void:
-	var bytes := FileAccess.get_file_as_bytes(_last_path)
+	var file := FileAccess.open(_last_path, FileAccess.READ)
+	if file == null:
+		_refresh("Could not read %s: %s." % [_last_path, error_string(FileAccess.get_open_error())])
+		return
+	var length := file.get_length()
+	var bytes := file.get_buffer(length)
+	file.close()
+	if bytes.size() != length:
+		_refresh("Could not read %s: %s." % [_last_path, error_string(ERR_FILE_CANT_READ)])
+		return
 	var address := _server.serve(bytes, _last_path.get_file())
 	if address.is_empty():
 		_refresh("Port 9001 is in use: open %s at ui.perfetto.dev by hand." % _last_path)
@@ -230,14 +272,13 @@ func _on_show_pressed() -> void:
 ## Buttons from state; `text` as the status, or the last trace when empty.
 func _refresh(text: String) -> void:
 	_record.text = "Stop" if _recording else "Record"
-	_record.disabled = not _running
-	_buffer.editable = _running and not _recording
-	_categories.editable = _running and not _recording
+	_record.disabled = not _running or _receiving or _pending
+	_buffer.editable = _running and not _recording and not _receiving and not _pending
+	_categories.editable = _running and not _recording and not _receiving and not _pending
 	_open.disabled = _last_path.is_empty()
 	_show.disabled = _last_path.is_empty()
 	if text.is_empty() and not _last_path.is_empty():
-		var size := FileAccess.get_file_as_bytes(_last_path).size()
-		text = "Saved %s (%s)." % [_last_path, _megabytes(size, 0)]
+		text = "Saved %s (%s)." % [_last_path, _megabytes(_last_size, 0)]
 	_status.text = text
 
 

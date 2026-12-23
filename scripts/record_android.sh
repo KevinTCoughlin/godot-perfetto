@@ -29,6 +29,7 @@ OUT="trace.perfetto-trace"
 CONFIG="$REPO_ROOT/configs/android.pbtxt"
 PACKAGE=""
 SECONDS_TO_RECORD=""
+DURATION_SET=0
 CATEGORIES=()
 EXTRAS=()
 
@@ -37,7 +38,7 @@ while getopts "o:c:p:t:g:s:x:h" opt; do
 		o) OUT="$OPTARG" ;;
 		c) CONFIG="$OPTARG" ;;
 		p) PACKAGE="$OPTARG" ;;
-		t) SECONDS_TO_RECORD="$OPTARG" ;;
+		t) SECONDS_TO_RECORD="$OPTARG"; DURATION_SET=1 ;;
 		g) CATEGORIES+=("$OPTARG") ;;
 		s) export ANDROID_SERIAL="$OPTARG" ;;
 		x) EXTRAS+=("$OPTARG") ;;
@@ -48,24 +49,43 @@ done
 
 REMOTE="/data/misc/perfetto-traces/godot-perfetto-$$.perfetto-trace"
 TEXT="$(cat "$CONFIG")"
-if [[ -n "$SECONDS_TO_RECORD" ]]; then
-	TEXT="$(printf '%s\n' "$TEXT" | grep -v '^duration_ms:')"$'\n'"duration_ms: $((SECONDS_TO_RECORD * 1000))"
+if [[ "$DURATION_SET" -eq 1 ]]; then
+	if [[ ! "$SECONDS_TO_RECORD" =~ ^[0-9]+$ ]]; then
+		echo "Not a duration in seconds: $SECONDS_TO_RECORD" >&2
+		exit 2
+	fi
+	SECONDS_CLEAN="${SECONDS_TO_RECORD#"${SECONDS_TO_RECORD%%[!0]*}"}"
+	if [[ -z "$SECONDS_CLEAN" || "${#SECONDS_CLEAN}" -gt 7 || "$SECONDS_CLEAN" -gt 4294967 ]]; then
+		echo "Duration must be between 1 and 4294967 seconds: $SECONDS_TO_RECORD" >&2
+		exit 2
+	fi
+	TEXT="$(printf '%s\n' "$TEXT" | grep -Ev '^[[:space:]]*duration_ms[[:space:]]*:' || true)"$'\n'"duration_ms: $((SECONDS_CLEAN * 1000))"
 fi
 
 # The ${a[@]+...} forms: macOS ships bash 3.2, where `set -u` calls an
 # empty array unbound.
-for category in ${CATEGORIES[@]+"${CATEGORIES[@]}"}; do
-	if [[ ! "$category" =~ ^[A-Za-z0-9_.:-]+$ ]]; then
-		echo "Not a category name: $category" >&2
+if [[ "${#CATEGORIES[@]}" -gt 0 ]]; then
+	ADDED_CATEGORIES=""
+	for category in "${CATEGORIES[@]}"; do
+		if [[ ! "$category" =~ ^[A-Za-z0-9_.:-]+$ ]]; then
+			echo "Not a category name: $category" >&2
+			exit 2
+		fi
+		ADDED_CATEGORIES+=$'\n'"      enabled_categories: \"$category\""
+	done
+	if ! grep -Eq '^[[:space:]]*enabled_categories: "game"[[:space:]]*$' <<<"$TEXT"; then
+		echo "The config has no 'enabled_categories: \"game\"' line to add categories beside." >&2
 		exit 2
 	fi
-	# Beside the line that enables `game`.
-	TEXT="${TEXT/enabled_categories: \"game\"/enabled_categories: \"game\"
-      enabled_categories: \"$category\"}"
-done
-if [[ "${#CATEGORIES[@]}" -gt 0 ]] && ! grep -q "enabled_categories: \"${CATEGORIES[0]}\"" <<<"$TEXT"; then
-	echo "The config has no 'enabled_categories: \"game\"' line to add categories beside." >&2
-	exit 2
+	# Beside the active line that enables `game`, never inside a comment.
+	TEXT="$(ADDED_CATEGORIES="$ADDED_CATEGORIES" awk '
+		!inserted && /^[[:space:]]*enabled_categories: "game"[[:space:]]*$/ {
+			print $0 ENVIRON["ADDED_CATEGORIES"]
+			inserted = 1
+			next
+		}
+		{ print }
+	' <<<"$TEXT")"
 fi
 
 if [[ -n "$PACKAGE" && ! "$PACKAGE" =~ ^[A-Za-z0-9_.]+$ ]]; then
@@ -89,7 +109,30 @@ for extra in ${EXTRAS[@]+"${EXTRAS[@]}"}; do
 	TEXT+=$'\n'"$(sed "s/\"PACKAGE\"/\"$PACKAGE\"/" "$fragment")"
 done
 
-echo "Recording on $("$ADB" get-serialno) ..."
+RECORDER=""
+REMOTE_ACTIVE=0
+OUT_TMP=""
+cleanup() {
+	if [[ -n "$OUT_TMP" ]]; then
+		rm -f "$OUT_TMP"
+	fi
+	if [[ -n "$RECORDER" ]]; then
+		kill "$RECORDER" 2>/dev/null || true
+		wait "$RECORDER" 2>/dev/null || true
+	fi
+	if [[ "$REMOTE_ACTIVE" -eq 1 ]]; then
+		"$ADB" shell rm -f "$REMOTE" >/dev/null 2>&1 || true
+	fi
+}
+trap cleanup EXIT
+
+SERIAL="$("$ADB" get-serialno)"
+if [[ -z "$SERIAL" ]]; then
+	echo "Could not determine Android device serial." >&2
+	exit 1
+fi
+echo "Recording on $SERIAL ..."
+REMOTE_ACTIVE=1
 printf '%s\n' "$TEXT" | "$ADB" shell perfetto --txt -c - -o "$REMOTE" &
 RECORDER=$!
 if [[ -n "$PACKAGE" ]]; then
@@ -98,7 +141,12 @@ if [[ -n "$PACKAGE" ]]; then
 	"$ADB" shell monkey -p "$PACKAGE" -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1
 fi
 wait "$RECORDER"
+RECORDER=""
 
-"$ADB" exec-out cat "$REMOTE" >"$OUT"
+OUT_TMP="${OUT}.tmp.$$"
+"$ADB" exec-out cat "$REMOTE" >"$OUT_TMP"
+mv -f "$OUT_TMP" "$OUT"
+OUT_TMP=""
 "$ADB" shell rm -f "$REMOTE"
+REMOTE_ACTIVE=0
 echo "Wrote $OUT ($(wc -c <"$OUT") bytes). Open it at https://ui.perfetto.dev"

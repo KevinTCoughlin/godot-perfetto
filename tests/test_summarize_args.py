@@ -113,3 +113,39 @@ class SummarizeArgsTest(unittest.TestCase):
                         self.assertEqual(exit_result.exception.code, 2)
                         self.assertIn("--tolerance must be finite", stderr.getvalue())
                         find_shell.assert_not_called()
+
+    def test_rejects_nonpositive_frame_budget_before_opening_trace(self):
+        for budget in ("0", "-1", "-16.7"):
+            with self.subTest(budget=budget):
+                argv = ["summarize.py", __file__, "--frame", "frame", f"--budget-ms={budget}"]
+                stderr = io.StringIO()
+                with (
+                    patch.object(sys, "argv", argv),
+                    patch.object(sys, "stdout"),
+                    contextlib.redirect_stderr(stderr),
+                    patch.object(summarize, "find_shell", return_value="fake-shell") as find_shell,
+                    patch.object(summarize, "query", return_value=[]),
+                ):
+                    with self.assertRaises(SystemExit) as exit_result:
+                        summarize.main()
+                self.assertEqual(exit_result.exception.code, 2)
+                self.assertIn("--budget-ms must be positive", stderr.getvalue())
+                find_shell.assert_not_called()
+
+    def test_rejects_negative_tolerance_before_opening_trace(self):
+        for tolerance in ("-0.1", "-10", "-100"):
+            with self.subTest(tolerance=tolerance):
+                argv = ["summarize.py", __file__, f"--tolerance={tolerance}"]
+                stderr = io.StringIO()
+                with (
+                    patch.object(sys, "argv", argv),
+                    patch.object(sys, "stdout"),
+                    contextlib.redirect_stderr(stderr),
+                    patch.object(summarize, "find_shell", return_value="fake-shell") as find_shell,
+                    patch.object(summarize, "query", return_value=[]),
+                ):
+                    with self.assertRaises(SystemExit) as exit_result:
+                        summarize.main()
+                self.assertEqual(exit_result.exception.code, 2)
+                self.assertIn("--tolerance must be nonnegative", stderr.getvalue())
+                find_shell.assert_not_called()

@@ -16,6 +16,13 @@ from scripts import summarize
 
 
 class SummarizeArgsTest(unittest.TestCase):
+    def test_exact_baseline_tolerance_is_allowed(self):
+        def summary(ms):
+            return {"frames": {"median_ms": ms, "p99_ms": ms}, "slices": {}}
+
+        self.assertEqual(summarize.regressions(summary(3.6), summary(3.0), 20), [])
+        self.assertEqual(len(summarize.regressions(summary(3.600001), summary(3.0), 20)), 2)
+
     def test_processor_filename_in_current_directory_is_not_a_path_lookup(self):
         with tempfile.TemporaryDirectory() as folder:
             previous = Path.cwd()

@@ -38,6 +38,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from decimal import Decimal
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -106,9 +107,15 @@ REGRESSION_MIN_COUNT = 5
 def regressions(now: dict, before: dict, tolerance: float) -> list[str]:
     """What in `now` is more than `tolerance` percent slower than in `before`."""
     found = []
+    # Compare decimal thresholds as reported in JSON. For example, 3 * 1.2
+    # in binary floating point falls just below the allowed 3.6 ms.
+    factor = 1 + Decimal(str(tolerance)) / 100
+    floor = Decimal(str(REGRESSION_FLOOR_MS))
 
     def compare(what: str, current: float, baseline: float) -> None:
-        if current - baseline > REGRESSION_FLOOR_MS and current > baseline * (1 + tolerance / 100):
+        current_ms = Decimal(str(current))
+        baseline_ms = Decimal(str(baseline))
+        if current_ms - baseline_ms > floor and current_ms > baseline_ms * factor:
             change = f"+{(current / baseline - 1) * 100:.0f}%" if baseline > 0 else "new"
             found.append(f"{what}: {baseline:.3f} -> {current:.3f} ms ({change})")
 

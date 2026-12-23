@@ -31,6 +31,7 @@ var _recording := false
 var _incoming := PackedByteArray()
 var _expected := 0
 var _last_path := ""
+var _save_error := ""
 
 
 func _init() -> void:
@@ -93,6 +94,7 @@ func _exit_tree() -> void:
 func game_started() -> void:
 	_running = true
 	_recording = false
+	_save_error = ""
 	_refresh("Asking the game...")
 	send.call("perfetto:status", [])
 
@@ -102,7 +104,9 @@ func game_stopped() -> void:
 	var lost := _recording
 	_running = false
 	_recording = false
+	_expected = 0
 	_incoming = PackedByteArray()
+	_save_error = ""
 	_refresh(
 		"The game stopped; its recording went with it." if lost else "Run the project to record."
 	)
@@ -116,6 +120,7 @@ func received(message: String, data: Array) -> bool:
 		"perfetto:trace_begin":
 			_expected = data[0]
 			_incoming = PackedByteArray()
+			_save_error = ""
 			_refresh("Receiving the trace...")
 		"perfetto:trace_chunk":
 			_incoming.append_array(data[0])
@@ -135,11 +140,16 @@ func _on_state(data: Array) -> void:
 	var error: Error = data[3]
 	_recording = recording and ours
 	if error != OK:
+		_save_error = ""
 		_refresh("The game answered: %s." % error_string(error))
 	elif recording and not ours:
+		_save_error = ""
 		_refresh("The game is recording to a file of its own; it has to stop first.")
 	elif _recording:
+		_save_error = ""
 		_refresh("Recording. Perfetto SDK %s." % data[2])
+	elif not _save_error.is_empty():
+		_refresh(_save_error)
 	elif _last_path.is_empty():
 		_refresh("Ready. Perfetto SDK %s." % data[2])
 	else:
@@ -151,6 +161,7 @@ func _on_record_pressed() -> void:
 		send.call("perfetto:stop", [])
 		_refresh("Stopping...")
 		return
+	_save_error = ""
 	var categories := PackedStringArray()
 	for name in _categories.text.split(",", false):
 		if not name.strip_edges().is_empty():
@@ -160,7 +171,10 @@ func _on_record_pressed() -> void:
 
 func _save() -> void:
 	if _incoming.size() != _expected:
-		_refresh("The trace arrived short: %s." % _megabytes(_incoming.size(), _expected))
+		_save_error = "The trace arrived short: %s." % _megabytes(_incoming.size(), _expected)
+		_expected = 0
+		_incoming = PackedByteArray()
+		_refresh(_save_error)
 		return
 	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(TRACE_DIR))
 	var stamp := Time.get_datetime_string_from_system().replace(":", "-").replace("T", "_")
@@ -172,10 +186,13 @@ func _save() -> void:
 		taken += 1
 		path = "%s/trace_%s_%d.perfetto-trace" % [TRACE_DIR, stamp, taken]
 	var error := write_trace(path, _incoming)
-	if error != OK:
-		_refresh("Could not write %s: %s." % [path, error_string(error)])
-		return
+	_expected = 0
 	_incoming = PackedByteArray()
+	if error != OK:
+		_save_error = "Could not write %s: %s." % [path, error_string(error)]
+		_refresh(_save_error)
+		return
+	_save_error = ""
 	_last_path = ProjectSettings.globalize_path(path)
 	_refresh("")
 	trace_saved.emit(_last_path)

@@ -34,11 +34,20 @@ func _initialize() -> void:
 	var tab := TabUi.new()
 	var saved: PackedStringArray = []
 	tab.trace_saved.connect(func(path: String) -> void: saved.append(path))
+	tab.game_started()
+	tab.received("perfetto:state", [true, true, "v0.0", OK])
 	_check(tab.received("perfetto:trace_begin", [big.size()]), "trace_begin")
 	_check(tab.received("perfetto:trace_chunk", [big]), "trace_chunk")
 	_check(tab.received("perfetto:trace_end", []), "trace_end")
+	# The game always follows trace_end with its stopped state.
+	_check(tab.received("perfetto:state", [false, false, "v0.0", OK]), "state after failed save")
 	_check(saved.is_empty(), "the tab did not report a trace saved")
-	_check(tab._status.text.begins_with("Could not write "), "it says so: %s" % tab._status.text)
+	_check(
+		tab._status.text.begins_with("Could not write "),
+		"write error survives the trailing state: %s" % tab._status.text
+	)
+	_check(not tab._recording, "recording flag cleared after failed save")
+	_check(tab._incoming.is_empty(), "failed trace buffer is dropped")
 	_check(tab._open.disabled, "nothing to open")
 	tab.free()
 
@@ -46,11 +55,13 @@ func _initialize() -> void:
 	tab = TabUi.new()
 	saved.clear()
 	tab.trace_saved.connect(func(path: String) -> void: saved.append(path))
+	tab.game_started()
 	for content: int in [1, 2]:
 		var trace := PackedByteArray([content])
 		tab.received("perfetto:trace_begin", [trace.size()])
 		tab.received("perfetto:trace_chunk", [trace])
 		tab.received("perfetto:trace_end", [])
+		tab.received("perfetto:state", [false, false, "v0.0", OK])
 	_check(saved.size() == 2, "both traces saved: %s" % [saved])
 	if saved.size() == 2:
 		_check(saved[0] != saved[1], "each under a name of its own: %s" % [saved])
@@ -62,6 +73,37 @@ func _initialize() -> void:
 			FileAccess.get_file_as_bytes(saved[1]) == PackedByteArray([2]),
 			"the second trace is the second"
 		)
+
+	# A later failed write or short trace must not revert the status to the
+	# previous trace's "Saved ..." message when the trailing state arrives.
+	tab.received("perfetto:state", [true, true, "v0.0", OK])
+	tab.received("perfetto:trace_begin", [big.size()])
+	tab.received("perfetto:trace_chunk", [big])
+	tab.received("perfetto:trace_end", [])
+	tab.received("perfetto:state", [false, false, "v0.0", OK])
+	_check(
+		tab._status.text.begins_with("Could not write "),
+		"write error is not replaced by previous save: %s" % tab._status.text
+	)
+	_check(tab._incoming.is_empty(), "failed write drops its buffer")
+
+	tab.received("perfetto:state", [true, true, "v0.0", OK])
+	tab.received("perfetto:trace_begin", [10])
+	tab.received("perfetto:trace_chunk", [PackedByteArray([1])])
+	tab.received("perfetto:trace_end", [])
+	tab.received("perfetto:state", [false, false, "v0.0", OK])
+	_check(
+		tab._status.text.begins_with("The trace arrived short: "),
+		"short trace error survives the trailing state: %s" % tab._status.text
+	)
+	_check(tab._incoming.is_empty(), "short trace drops its buffer")
+
+	# Starting another recording clears the previous save error.
+	tab.received("perfetto:state", [true, true, "v0.0", OK])
+	_check(
+		tab._status.text == "Recording. Perfetto SDK v0.0.",
+		"new recording clears save error: %s" % tab._status.text
+	)
 	tab.free()
 
 	for failure in _failures:

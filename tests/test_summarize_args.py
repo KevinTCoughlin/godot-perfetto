@@ -61,6 +61,32 @@ class SummarizeArgsTest(unittest.TestCase):
                     find_shell.assert_not_called()
                     self.assertEqual(trace.read_bytes(), b"recorded trace")
 
+    def test_json_output_cannot_overwrite_the_baseline(self):
+        for hard_link in (False, True):
+            with self.subTest(hard_link=hard_link), tempfile.TemporaryDirectory() as folder:
+                baseline = Path(folder) / "baseline.json"
+                original = b'{"frames":null,"slices":{}}\n'
+                baseline.write_bytes(original)
+                output = baseline
+                if hard_link:
+                    output = baseline.with_name("summary.json")
+                    os.link(baseline, output)
+                argv = ["summarize.py", __file__, "--baseline", str(baseline), "--json", str(output)]
+                stderr = io.StringIO()
+                with (
+                    patch.object(sys, "argv", argv),
+                    patch.object(sys, "stdout"),
+                    contextlib.redirect_stderr(stderr),
+                    patch.object(summarize, "find_shell", return_value="fake-shell") as find_shell,
+                    patch.object(summarize, "query", return_value=[]),
+                ):
+                    with self.assertRaises(SystemExit) as exit_result:
+                        summarize.main()
+                self.assertEqual(exit_result.exception.code, 2)
+                self.assertIn("--json output must not be the baseline", stderr.getvalue())
+                find_shell.assert_not_called()
+                self.assertEqual(baseline.read_bytes(), original)
+
     def test_rejects_negative_max_over_before_opening_trace(self):
         argv = ["summarize.py", __file__, "--frame", "frame", "--max-over", "-1"]
         frames = [dict(n="1", over="0", p50="1000000", p99="1000000", longest="1000000")]

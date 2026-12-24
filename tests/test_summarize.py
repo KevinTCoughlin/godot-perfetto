@@ -58,6 +58,27 @@ class CounterSummaryTest(unittest.TestCase):
 
 
 class FrameSummaryTest(unittest.TestCase):
+    def test_frame_exactly_at_decimal_budget_is_allowed(self):
+        argv = ["summarize.py", __file__, "--frame", "frame", "--budget-ms", "16.06", "--max-over", "0"]
+        with closing(sqlite3.connect(":memory:")) as db:
+            db.row_factory = sqlite3.Row
+            db.execute("create table slice(category text, name text, dur integer)")
+            db.execute("insert into slice values ('game', 'frame', 16060000)")
+            db.create_function("percentile", 2, lambda duration, percent: duration)
+
+            def query(_shell, _trace, sql):
+                if "as over" not in sql:
+                    return []
+                return [{key: str(value) for key, value in dict(row).items()} for row in db.execute(sql)]
+
+            with (
+                patch("sys.argv", argv),
+                patch("sys.stdout"),
+                patch.object(summarize, "find_shell", return_value="shell"),
+                patch.object(summarize, "query", side_effect=query),
+            ):
+                self.assertEqual(summarize.main(), 0)
+
     def test_literal_null_child_name(self):
         frames = [dict(n="1", over="0", p50="2000000", p99="2000000", longest="2000000")]
         children = [dict(id="1", at="0", dur="2000000", child="[NULL]", child_total="1000000", child_n="1")]

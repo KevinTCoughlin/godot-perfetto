@@ -151,7 +151,8 @@ def main() -> int:
             parser.error("--max-over needs --frame")
         if args.max_over < 0:
             parser.error("--max-over must be nonnegative")
-    budget_ns = args.budget_ms * 1e6
+    # Scale in decimal so an exact nanosecond boundary survives truncation.
+    budget_ns = Decimal(str(args.budget_ms)) * 1_000_000
     if not math.isfinite(budget_ns):
         parser.error("--budget-ms must be finite when converted to nanoseconds")
     if args.budget_ms <= 0:

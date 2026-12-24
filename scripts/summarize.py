@@ -164,12 +164,15 @@ def main() -> int:
     if not os.path.isfile(args.trace):
         sys.exit(f"No such trace: {args.trace}")
     if args.json:
-        try:
-            same_file = os.path.samefile(args.trace, args.json)
-        except FileNotFoundError:
-            same_file = False  # The output normally does not exist yet.
-        if same_file:
-            parser.error("--json output must not be the input trace")
+        for source, label in [(args.trace, "input trace"), (args.baseline, "baseline")]:
+            if source is None:
+                continue
+            try:
+                same_file = os.path.samefile(source, args.json)
+            except FileNotFoundError:
+                continue  # The output normally does not exist yet.
+            if same_file:
+                parser.error(f"--json output must not be the {label}")
     before = None
     if args.baseline:
         with open(args.baseline, encoding="utf-8") as f:

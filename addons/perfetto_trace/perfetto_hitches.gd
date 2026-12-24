@@ -43,6 +43,7 @@ const RETRY_MSEC := 1000
 var _trace: Object = null
 var _category: Object = null
 var _owning := false
+var _recording_path := ""
 var _last_usec := 0
 var _settle := SETTLE_FRAMES
 var _retry_at := 0
@@ -101,9 +102,11 @@ func _pending_path() -> String:
 
 func _start() -> void:
 	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(folder))
+	var pending := _pending_path()
 	# The project setting is not held to the inspector's range: a size the
 	# library refuses logged an error every second and recorded nothing.
-	_owning = _trace.start_recording(_pending_path(), clampi(buffer_kb, 64, 1048576)) == OK
+	_owning = _trace.start_recording(pending, clampi(buffer_kb, 64, 1048576)) == OK
+	_recording_path = pending if _owning else ""
 	_retry_at = Time.get_ticks_msec() + RETRY_MSEC
 	_settle = SETTLE_FRAMES
 	_save_at = 0
@@ -112,15 +115,18 @@ func _start() -> void:
 
 func _save() -> void:
 	var worst := _worst_ms
+	var pending := _recording_path if not _recording_path.is_empty() else _pending_path()
 	_owning = false
+	_recording_path = ""
 	_save_at = 0
 	_worst_ms = 0.0
 	var stopped: Error = _trace.stop_recording()
 	if stopped != OK:
 		if stopped == ERR_FILE_CANT_WRITE:
-			DirAccess.remove_absolute(ProjectSettings.globalize_path(_pending_path()))
+			DirAccess.remove_absolute(ProjectSettings.globalize_path(pending))
 		_retry_at = Time.get_ticks_msec() + RETRY_MSEC
 		return
+	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(folder))
 	var stamp := Time.get_datetime_string_from_system().replace(":", "-").replace("T", "_")
 	var base := "hitch_%s_%dms" % [stamp, int(worst)]
 	var path := folder.path_join(base + ".perfetto-trace")
@@ -130,8 +136,13 @@ func _save() -> void:
 	while FileAccess.file_exists(path):
 		taken += 1
 		path = folder.path_join("%s_%d.perfetto-trace" % [base, taken])
-	if DirAccess.rename_absolute(_pending_path(), path) != OK:
-		DirAccess.remove_absolute(ProjectSettings.globalize_path(_pending_path()))
+	if (
+		DirAccess.rename_absolute(
+			ProjectSettings.globalize_path(pending), ProjectSettings.globalize_path(path)
+		)
+		!= OK
+	):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(pending))
 		_retry_at = Time.get_ticks_msec() + RETRY_MSEC
 		return
 	_prune(path.get_file())
@@ -143,12 +154,14 @@ func _save() -> void:
 func _abandon() -> void:
 	if not _owning:
 		return
+	var pending := _recording_path if not _recording_path.is_empty() else _pending_path()
 	_owning = false
+	_recording_path = ""
 	_save_at = 0
 	_worst_ms = 0.0
 	var stopped: Error = _trace.stop_recording()
 	if stopped == OK or stopped == ERR_FILE_CANT_WRITE:
-		DirAccess.remove_absolute(ProjectSettings.globalize_path(_pending_path()))
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(pending))
 
 
 ## Deletes the oldest traces beyond `keep`, never `newest`, the one just saved.

@@ -133,10 +133,69 @@ func _run() -> void:
 		_check(FileAccess.file_exists(saved[0]), "saved hitch file exists")
 	_check(hitches.is_recording(), "successful _save() restarts recording")
 
+	# 5. Changing `folder` while recording must still save, clean up, and
+	# abandon the pending file in the folder where recording actually started.
+	var moved_folder := "user://hitches_moved_test_%d" % OS.get_process_id()
+	var moved_global := ProjectSettings.globalize_path(moved_folder)
+	var old_pending: String = hitches._pending_path()
+	hitches.folder = moved_folder
+	hitches._worst_ms = 91.0
+	fake.stop_error = OK
+	fake.write_partial_on_stop = true
+	hitches._save()
+	_check(saved.size() == 2, "changing folder mid-recording still saves and emits hitch_saved")
+	if saved.size() == 2:
+		_check(
+			saved[1].begins_with(moved_folder),
+			"saved hitch after folder change lands in new folder: %s" % saved[1]
+		)
+		_check(
+			FileAccess.file_exists(saved[1]),
+			"saved hitch file exists in new folder after folder change"
+		)
+	_check(
+		not FileAccess.file_exists(old_pending),
+		"old folder must not retain orphaned pending trace after folder change"
+	)
+	_check(
+		fake.last_path == moved_folder.path_join(PerfettoHitchesScript.PENDING_NAME),
+		"restarted recording targets the new folder: %s" % fake.last_path
+	)
+
+	# 6. Changing `folder` before a failed _save() or _abandon() must still
+	# remove the pending trace from the folder where recording started.
+	var third_folder := "user://hitches_third_test_%d" % OS.get_process_id()
+	var third_global := ProjectSettings.globalize_path(third_folder)
+	if not hitches.is_recording():
+		hitches._start()
+	var moved_pending := fake.last_path
+	hitches.folder = third_folder
+	hitches._worst_ms = 64.0
+	fake.stop_error = ERR_FILE_CANT_WRITE
+	fake.write_partial_on_stop = true
+	hitches._save()
+	_check(
+		not FileAccess.file_exists(moved_pending),
+		"failed _save() after folder change must remove truncated pending file in old folder"
+	)
+
+	hitches._start()
+	var third_pending := third_folder.path_join(PerfettoHitchesScript.PENDING_NAME)
+	hitches.folder = folder
+	fake.stop_error = OK
+	fake.write_partial_on_stop = true
+	hitches.paused = true
+	_check(
+		not FileAccess.file_exists(third_pending),
+		"_abandon() after folder change must remove pending file in old folder"
+	)
+
 	hitches.free()
-	for file in DirAccess.get_files_at(global_folder):
-		DirAccess.remove_absolute(global_folder.path_join(file))
-	DirAccess.remove_absolute(global_folder)
+	for dir_path: String in [global_folder, moved_global, third_global]:
+		if DirAccess.dir_exists_absolute(dir_path):
+			for file in DirAccess.get_files_at(dir_path):
+				DirAccess.remove_absolute(dir_path.path_join(file))
+			DirAccess.remove_absolute(dir_path)
 
 
 func _check(ok: bool, what: String) -> void:

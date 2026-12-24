@@ -47,8 +47,13 @@ while getopts "o:c:p:t:g:s:x:h" opt; do
 	esac
 done
 
+if [[ -z "$OUT" ]]; then
+	echo "Output path must not be empty." >&2
+	exit 2
+fi
+
 REMOTE="/data/misc/perfetto-traces/godot-perfetto-$$.perfetto-trace"
-TEXT="$(cat "$CONFIG")"
+TEXT="$(cat -- "$CONFIG")"
 if [[ "$DURATION_SET" -eq 1 ]]; then
 	if [[ ! "$SECONDS_TO_RECORD" =~ ^[0-9]+$ ]]; then
 		echo "Not a duration in seconds: $SECONDS_TO_RECORD" >&2
@@ -114,7 +119,7 @@ REMOTE_ACTIVE=0
 OUT_TMP=""
 cleanup() {
 	if [[ -n "$OUT_TMP" ]]; then
-		rm -f "$OUT_TMP"
+		rm -f -- "$OUT_TMP"
 	fi
 	if [[ -n "$RECORDER" ]]; then
 		kill "$RECORDER" 2>/dev/null || true
@@ -145,7 +150,7 @@ RECORDER=""
 
 OUT_TMP="${OUT}.tmp.$$"
 "$ADB" exec-out cat "$REMOTE" >"$OUT_TMP"
-mv -f "$OUT_TMP" "$OUT"
+mv -f -- "$OUT_TMP" "$OUT"
 OUT_TMP=""
 "$ADB" shell rm -f "$REMOTE"
 REMOTE_ACTIVE=0

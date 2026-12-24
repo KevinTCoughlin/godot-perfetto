@@ -211,6 +211,87 @@ class RecordAndroidDurationTest(unittest.TestCase):
             calls = call_log.read_text().splitlines()
             self.assertEqual(calls, ["get-serialno"], f"unexpected adb calls after get-serialno failure: {calls}")
 
+    def test_dash_prefixed_output_and_config_paths_succeed(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            work = Path(tmp)
+            cfg = work / "-custom.pbtxt"
+            cfg.write_text('data_sources { config { name: "track_event" } }\n', newline="\n")
+            sent_cfg = work / "sent.pbtxt"
+            env = os.environ.copy()
+            env["ADB"] = str(FAKE_ADB)
+            env["FAKE_ADB_CONFIG"] = str(sent_cfg)
+            result = subprocess.run(
+                [BASH, str(SCRIPT), "-c", "-custom.pbtxt", "-o", "-trace.perfetto-trace", "-t", "2"],
+                cwd=work,
+                capture_output=True,
+                text=True,
+                env=env,
+            )
+            self.assertEqual(result.returncode, 0, f"stdout={result.stdout!r} stderr={result.stderr!r}")
+            out = work / "-trace.perfetto-trace"
+            self.assertTrue(out.exists(), "dash-prefixed output trace must be written")
+            self.assertIn("fake trace", out.read_text())
+            self.assertEqual(list(work.glob("-trace.perfetto-trace.tmp.*")), [])
+
+    def test_failed_pull_with_dash_prefixed_output_cleans_temp_file(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            work = Path(tmp)
+            failing_adb = work / "failing_adb.sh"
+            failing_adb.write_text(
+                "#!/usr/bin/env bash\n"
+                "set -euo pipefail\n"
+                'case "${1:-}" in\n'
+                '  get-serialno) echo "fake-device" ;;\n'
+                "  shell)\n"
+                '    if [[ "${2:-}" == "perfetto" ]]; then cat >/dev/null; exit 0; fi\n'
+                "    exit 0\n"
+                "    ;;\n"
+                "  exec-out)\n"
+                '    printf "partial"\n'
+                "    exit 1\n"
+                "    ;;\n"
+                "esac\n",
+                newline="\n",
+            )
+            failing_adb.chmod(0o755)
+            env = os.environ.copy()
+            env["ADB"] = str(failing_adb)
+            result = subprocess.run(
+                [BASH, str(SCRIPT), "-o", "-trace.perfetto-trace", "-t", "2"],
+                cwd=work,
+                capture_output=True,
+                text=True,
+                env=env,
+            )
+            self.assertNotEqual(result.returncode, 0)
+            self.assertEqual(list(work.glob("-trace.perfetto-trace.tmp.*")), [])
+            self.assertFalse((work / "-trace.perfetto-trace").exists())
+
+    def test_rejects_empty_output_path_before_invoking_adb(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            work = Path(tmp)
+            call_log = work / "adb_calls.log"
+            stub_adb = work / "stub_adb.sh"
+            stub_adb.write_text(
+                "#!/usr/bin/env bash\n"
+                'echo "$*" >>"$CALL_LOG"\n'
+                "exit 0\n",
+                newline="\n",
+            )
+            stub_adb.chmod(0o755)
+            env = os.environ.copy()
+            env["ADB"] = str(stub_adb)
+            env["CALL_LOG"] = str(call_log)
+            result = subprocess.run(
+                [BASH, str(SCRIPT), "-o", "", "-t", "2"],
+                cwd=work,
+                capture_output=True,
+                text=True,
+                env=env,
+            )
+            self.assertEqual(result.returncode, 2, f"stdout={result.stdout!r} stderr={result.stderr!r}")
+            self.assertFalse(call_log.exists(), "empty -o must fail before invoking adb")
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -162,6 +162,13 @@ def main() -> int:
         parser.error("--tolerance must be nonnegative")
     if not os.path.isfile(args.trace):
         sys.exit(f"No such trace: {args.trace}")
+    if args.json:
+        try:
+            same_file = os.path.samefile(args.trace, args.json)
+        except FileNotFoundError:
+            same_file = False  # The output normally does not exist yet.
+        if same_file:
+            parser.error("--json output must not be the input trace")
     before = None
     if args.baseline:
         with open(args.baseline, encoding="utf-8") as f:

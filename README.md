@@ -532,6 +532,11 @@ CI runs both on Linux (Godot 4.4.1, 4.7.2 and 4.8) and the first on Windows and
 macOS (4.8): the second needs Perfetto's Linux tracing service. Nobody has
 used the Windows or macOS library outside CI.
 
+A separate **Godot trial** workflow can be run by hand on Linux against a later
+snapshot (4.9-dev1 from `godotengine/godot-builds` by default). It uses the
+same `scripts/install_godot.sh` and `scripts/run_tests.sh` path as CI, is not
+part of the required matrix, and does not run on push or pull requests.
+
 `scripts/fuzz.sh` builds `tests/fuzz/track_event_fuzz.cpp` with clang,
 libFuzzer, ASan and UBSan, and runs it: the SDK calls the library makes, with
 fuzzed names, ids, units, values, flows and arguments (on ends too), recorded

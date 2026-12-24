@@ -1,8 +1,11 @@
+import os
 import sqlite3
 import subprocess
 import sys
+import tempfile
 import unittest
 from contextlib import closing
+from pathlib import Path
 from unittest.mock import patch
 
 from scripts import summarize
@@ -21,6 +24,32 @@ class QueryTest(unittest.TestCase):
             rows = summarize.query("shell", "trace", "select name from slice")
 
         self.assertEqual([row["name"] for row in rows], ["load\rscene", "load\nscene", "load\r\nscene"])
+
+    def test_dash_prefixed_trace_path_is_not_passed_as_an_option(self):
+        run = subprocess.run
+
+        def fake_processor(command, **kwargs):
+            script = (
+                "import getopt, os, sys; "
+                "opts, args = getopt.gnu_getopt(sys.argv[1:], 'q:'); "
+                "assert len(args) == 1 and not args[0].startswith('-'), f'bad args: {sys.argv[1:]}'; "
+                "assert os.path.samefile(args[0], '-dash.perfetto-trace'), f'wrong trace: {args[0]}'; "
+                "sys.stdout.write('ok\\n1\\n')"
+            )
+            return run([sys.executable, "-c", script, *command[1:]], **kwargs)
+
+        with tempfile.TemporaryDirectory() as folder:
+            previous = Path.cwd()
+            try:
+                os.chdir(folder)
+                trace = Path("-dash.perfetto-trace")
+                trace.write_bytes(b"trace")
+                with patch.object(summarize.subprocess, "run", side_effect=fake_processor):
+                    rows = summarize.query("shell", trace.name, "select 1")
+            finally:
+                os.chdir(previous)
+
+        self.assertEqual(rows, [{"ok": "1"}])
 
 
 class CounterSummaryTest(unittest.TestCase):

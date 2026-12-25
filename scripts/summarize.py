@@ -177,6 +177,8 @@ def main() -> int:
     if args.baseline:
         with open(args.baseline, encoding="utf-8") as f:
             before = json.load(f)
+        if not isinstance(before, dict) or not isinstance(before.get("slices"), dict):
+            parser.error("--baseline must contain a 'slices' object")
     shell = find_shell(args.trace_processor)
 
     names = [c.strip() for c in args.categories.split(",") if c.strip()]

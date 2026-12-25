@@ -5,6 +5,9 @@ before 1.0 a minor version may change the API.
 
 ## Unreleased
 
+- An opt-in Linux workflow tries the tests on a later Godot snapshot
+  (4.9-dev1 by default). Required CI still runs 4.4.1, 4.7.2 and 4.8, and
+  godot-cpp stays pinned to 4.4.1.
 - Slices on a named track with a new `id` each time (a request id, say), or
   counters with ever new names, made every such event slower for the rest
   of a system recording whose config never clears incremental state (no

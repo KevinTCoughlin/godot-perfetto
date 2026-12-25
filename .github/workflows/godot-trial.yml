@@ -1,0 +1,70 @@
+# SPDX-FileCopyrightText: 2026 Kevin Coughlin
+#
+# SPDX-License-Identifier: MIT
+
+# Opt-in Linux trial of a later Godot snapshot. Run by hand; it is not part of
+# the required CI matrix (4.4.1 / 4.7.2 / 4.8) and does not run on push or
+# pull requests, so a failure here cannot block a merge.
+name: Godot trial
+
+on:
+  workflow_dispatch:
+    inputs:
+      godot_version:
+        description: Godot version or tag. Pre-releases such as 4.9-dev1 come from godotengine/godot-builds.
+        required: false
+        default: 4.9-dev1
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: godot-trial-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  linux:
+    name: Linux trial on Godot ${{ inputs.godot_version }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y build-essential cmake ninja-build unzip
+
+      - name: Cache godot-cpp and the Perfetto SDK
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: build-editor/_deps
+          key: deps-linux-editor-${{ hashFiles('CMakeLists.txt') }}
+
+      # Same editor build as CI. godot-cpp stays pinned to 4.4.1.
+      - name: Build
+        run: ./scripts/build.sh --target editor --werror
+
+      - name: Verify the library exports only the entry point
+        run: |
+          set -euo pipefail
+          library="addons/perfetto_trace/bin/libperfetto_trace.linux.editor.x86_64.so"
+          symbols="$(nm -D --defined-only "$library")"
+          grep -q ' perfetto_trace_library_init$' <<<"$symbols"
+          # A Perfetto engine template has its own SDK in the process.
+          if grep -i ' [TW] .*perfetto' <<<"$symbols" | grep -v perfetto_trace_library_init; then
+            echo "::error::Perfetto symbols are exported from $library"
+            exit 1
+          fi
+
+      - name: Install Godot and run the Linux tests
+        env:
+          GODOT_VERSION: ${{ inputs.godot_version }}
+        run: |
+          set -euo pipefail
+          ./scripts/install_godot.sh "$GODOT_VERSION" "/tmp/godot-$GODOT_VERSION" x86_64
+          rm -rf .godot
+          GODOT="/tmp/godot-$GODOT_VERSION" ./scripts/run_tests.sh

@@ -292,6 +292,52 @@ class RecordAndroidDurationTest(unittest.TestCase):
             self.assertEqual(result.returncode, 2, f"stdout={result.stdout!r} stderr={result.stderr!r}")
             self.assertFalse(call_log.exists(), "empty -o must fail before invoking adb")
 
+    def test_rejects_directory_output_path_before_invoking_adb(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            work = Path(tmp)
+            outdir = work / "traces"
+            outdir.mkdir()
+            call_log = work / "adb_calls.log"
+            stub_adb = work / "stub_adb.sh"
+            stub_adb.write_text(
+                "#!/usr/bin/env bash\n"
+                "set -euo pipefail\n"
+                'echo "$*" >>"$CALL_LOG"\n'
+                'case "${1:-}" in\n'
+                '  get-serialno) echo "fake-device" ;;\n'
+                "  shell)\n"
+                '    if [[ "${2:-}" == "perfetto" ]]; then cat >/dev/null; fi\n'
+                "    ;;\n"
+                '  exec-out) printf "fake trace\\n" ;;\n'
+                "esac\n",
+                newline="\n",
+            )
+            stub_adb.chmod(0o755)
+            env = os.environ.copy()
+            env["ADB"] = str(stub_adb)
+            env["CALL_LOG"] = str(call_log)
+            for label, target in (
+                ("existing_dir", str(outdir)),
+                ("existing_dir_trailing_slash", f"{outdir}/"),
+                ("missing_dir_trailing_slash", f"{work / 'missing'}/"),
+            ):
+                with self.subTest(label=label):
+                    call_log.unlink(missing_ok=True)
+                    result = subprocess.run(
+                        [BASH, str(SCRIPT), "-o", target, "-t", "2"],
+                        cwd=work,
+                        capture_output=True,
+                        text=True,
+                        env=env,
+                    )
+                    self.assertEqual(
+                        result.returncode,
+                        2,
+                        f"{label}: stdout={result.stdout!r} stderr={result.stderr!r}",
+                    )
+                    self.assertFalse(call_log.exists(), f"{label} must fail before invoking adb")
+                    self.assertEqual(list(outdir.iterdir()), [], f"{label} must not leave files in output dir")
+
 
 if __name__ == "__main__":
     unittest.main()

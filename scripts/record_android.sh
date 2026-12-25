@@ -51,6 +51,10 @@ if [[ -z "$OUT" ]]; then
 	echo "Output path must not be empty." >&2
 	exit 2
 fi
+if [[ -d "$OUT" || "$OUT" == */ ]]; then
+	echo "Output path must be a file, not a directory: $OUT" >&2
+	exit 2
+fi
 
 REMOTE="/data/misc/perfetto-traces/godot-perfetto-$$.perfetto-trace"
 TEXT="$(cat -- "$CONFIG")"

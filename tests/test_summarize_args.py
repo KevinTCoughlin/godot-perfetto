@@ -87,6 +87,27 @@ class SummarizeArgsTest(unittest.TestCase):
                 find_shell.assert_not_called()
                 self.assertEqual(baseline.read_bytes(), original)
 
+    def test_rejects_baseline_without_a_slice_mapping(self):
+        with tempfile.TemporaryDirectory() as folder:
+            baseline = Path(folder) / "baseline.json"
+            for payload in (None, [], {}, {"slices": []}):
+                with self.subTest(payload=payload):
+                    baseline.write_text(json.dumps(payload), encoding="utf-8")
+                    argv = ["summarize.py", __file__, "--baseline", str(baseline)]
+                    stderr = io.StringIO()
+                    with (
+                        patch.object(sys, "argv", argv),
+                        patch.object(sys, "stdout"),
+                        contextlib.redirect_stderr(stderr),
+                        patch.object(summarize, "find_shell", return_value="fake-shell") as find_shell,
+                        patch.object(summarize, "query", return_value=[]),
+                    ):
+                        with self.assertRaises(SystemExit) as exit_result:
+                            summarize.main()
+                    self.assertEqual(exit_result.exception.code, 2)
+                    self.assertIn("--baseline must contain a 'slices' object", stderr.getvalue())
+                    find_shell.assert_not_called()
+
     def test_rejects_negative_max_over_before_opening_trace(self):
         argv = ["summarize.py", __file__, "--frame", "frame", "--max-over", "-1"]
         frames = [dict(n="1", over="0", p50="1000000", p99="1000000", longest="1000000")]

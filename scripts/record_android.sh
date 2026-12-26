@@ -55,6 +55,15 @@ if [[ -d "$OUT" || "$OUT" == */ ]]; then
 	echo "Output path must be a file, not a directory: $OUT" >&2
 	exit 2
 fi
+OUT_DIR="$(dirname -- "$OUT")"
+if [[ ! -d "$OUT_DIR" ]]; then
+	echo "Output directory does not exist: $OUT_DIR" >&2
+	exit 2
+fi
+if [[ ! -w "$OUT_DIR" ]]; then
+	echo "Output directory is not writable: $OUT_DIR" >&2
+	exit 2
+fi
 
 REMOTE="/data/misc/perfetto-traces/godot-perfetto-$$.perfetto-trace"
 TEXT="$(cat -- "$CONFIG")"

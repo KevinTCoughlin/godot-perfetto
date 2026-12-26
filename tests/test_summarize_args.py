@@ -107,7 +107,7 @@ class SummarizeArgsTest(unittest.TestCase):
                             summarize.main()
                     self.assertEqual(result.exception.code, 2)
                     self.assertIn("--json output", stderr.getvalue())
-                    self.assertIn(str(output), stderr.getvalue())
+                    self.assertIn(repr(str(output)), stderr.getvalue())
 
     def test_reports_unreadable_baseline_as_argument_error(self):
         with tempfile.TemporaryDirectory() as folder:

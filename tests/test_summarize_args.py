@@ -87,6 +87,28 @@ class SummarizeArgsTest(unittest.TestCase):
                 find_shell.assert_not_called()
                 self.assertEqual(baseline.read_bytes(), original)
 
+    def test_reports_unwritable_json_output_as_argument_error(self):
+        with tempfile.TemporaryDirectory() as folder:
+            directory = Path(folder)
+            blocked_parent = directory / "regular-file"
+            blocked_parent.touch()
+            for output in (directory, directory / "missing" / "summary.json", blocked_parent / "summary.json"):
+                with self.subTest(output=output):
+                    argv = ["summarize.py", __file__, "--json", str(output)]
+                    stderr = io.StringIO()
+                    with (
+                        patch.object(sys, "argv", argv),
+                        patch.object(sys, "stdout"),
+                        contextlib.redirect_stderr(stderr),
+                        patch.object(summarize, "find_shell", return_value="fake-shell"),
+                        patch.object(summarize, "query", return_value=[]),
+                    ):
+                        with self.assertRaises(SystemExit) as result:
+                            summarize.main()
+                    self.assertEqual(result.exception.code, 2)
+                    self.assertIn("--json output", stderr.getvalue())
+                    self.assertIn(str(output), stderr.getvalue())
+
     def test_reports_unreadable_baseline_as_argument_error(self):
         with tempfile.TemporaryDirectory() as folder:
             for baseline in (Path(folder) / "missing.json", Path(folder)):

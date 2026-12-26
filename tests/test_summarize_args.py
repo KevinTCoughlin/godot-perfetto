@@ -87,6 +87,18 @@ class SummarizeArgsTest(unittest.TestCase):
                 find_shell.assert_not_called()
                 self.assertEqual(baseline.read_bytes(), original)
 
+    def test_rejects_truncated_baseline(self):
+        with tempfile.TemporaryDirectory() as folder:
+            baseline = Path(folder) / "baseline.json"
+            baseline.write_text('{"slices":', encoding="utf-8")
+            argv = ["summarize.py", __file__, "--baseline", str(baseline)]
+            stderr = io.StringIO()
+            with patch.object(sys, "argv", argv), contextlib.redirect_stderr(stderr):
+                with self.assertRaises(SystemExit) as result:
+                    summarize.main()
+            self.assertEqual(result.exception.code, 2)
+            self.assertIn("--baseline must contain valid JSON", stderr.getvalue())
+
     def test_rejects_baseline_without_a_slice_mapping(self):
         with tempfile.TemporaryDirectory() as folder:
             baseline = Path(folder) / "baseline.json"

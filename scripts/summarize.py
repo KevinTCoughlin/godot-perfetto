@@ -176,7 +176,10 @@ def main() -> int:
     before = None
     if args.baseline:
         with open(args.baseline, encoding="utf-8") as f:
-            before = json.load(f)
+            try:
+                before = json.load(f)
+            except json.JSONDecodeError as error:
+                parser.error(f"--baseline must contain valid JSON: {error}")
         if not isinstance(before, dict) or not isinstance(before.get("slices"), dict):
             parser.error("--baseline must contain a 'slices' object")
     shell = find_shell(args.trace_processor)

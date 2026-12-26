@@ -205,6 +205,8 @@ def main() -> int:
                 same_file = os.path.samefile(source, args.json)
             except FileNotFoundError:
                 continue  # The output normally does not exist yet.
+            except OSError as error:
+                parser.error(f"could not check --json output {args.json!r} against {label}: {error}")
             if same_file:
                 parser.error(f"--json output must not be the {label}")
     before = None
@@ -286,9 +288,12 @@ def main() -> int:
     def finish(status: int) -> int:
         """Write --json, compare with --baseline; the exit status."""
         if args.json:
-            with open(args.json, "w", encoding="utf-8") as f:
-                json.dump(numbers, f, indent=1, sort_keys=True)
-                f.write("\n")
+            try:
+                with open(args.json, "w", encoding="utf-8") as f:
+                    json.dump(numbers, f, indent=1, sort_keys=True)
+                    f.write("\n")
+            except OSError as error:
+                parser.error(f"could not write --json output {args.json!r}: {error}")
         if before is not None:
             slower = regressions(numbers, before, args.tolerance)
             if slower:

@@ -87,6 +87,24 @@ class SummarizeArgsTest(unittest.TestCase):
                 find_shell.assert_not_called()
                 self.assertEqual(baseline.read_bytes(), original)
 
+    def test_reports_unreadable_baseline_as_argument_error(self):
+        with tempfile.TemporaryDirectory() as folder:
+            for baseline in (Path(folder) / "missing.json", Path(folder)):
+                with self.subTest(baseline=baseline):
+                    argv = ["summarize.py", __file__, "--baseline", str(baseline)]
+                    stderr = io.StringIO()
+                    with (
+                        patch.object(sys, "argv", argv),
+                        contextlib.redirect_stderr(stderr),
+                        patch.object(summarize, "find_shell") as find_shell,
+                    ):
+                        with self.assertRaises(SystemExit) as result:
+                            summarize.main()
+                    self.assertEqual(result.exception.code, 2)
+                    self.assertIn("--baseline could not be read", stderr.getvalue())
+                    self.assertIn(baseline.name, stderr.getvalue())
+                    find_shell.assert_not_called()
+
     def test_rejects_truncated_baseline(self):
         with tempfile.TemporaryDirectory() as folder:
             baseline = Path(folder) / "baseline.json"

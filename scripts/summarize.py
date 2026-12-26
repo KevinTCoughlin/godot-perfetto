@@ -175,11 +175,13 @@ def main() -> int:
                 parser.error(f"--json output must not be the {label}")
     before = None
     if args.baseline:
-        with open(args.baseline, encoding="utf-8") as f:
-            try:
+        try:
+            with open(args.baseline, encoding="utf-8") as f:
                 before = json.load(f)
-            except json.JSONDecodeError as error:
-                parser.error(f"--baseline must contain valid JSON: {error}")
+        except OSError as error:
+            parser.error(f"--baseline could not be read: {error}")
+        except json.JSONDecodeError as error:
+            parser.error(f"--baseline must contain valid JSON: {error}")
         if not isinstance(before, dict) or not isinstance(before.get("slices"), dict):
             parser.error("--baseline must contain a 'slices' object")
     shell = find_shell(args.trace_processor)

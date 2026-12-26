@@ -104,6 +104,34 @@ REGRESSION_FLOOR_MS = 0.05
 REGRESSION_MIN_COUNT = 5
 
 
+def _is_finite_nonneg_number(value: object) -> bool:
+    return not isinstance(value, bool) and isinstance(value, (int, float)) and math.isfinite(value) and value >= 0
+
+
+def _is_nonneg_int(value: object) -> bool:
+    return not isinstance(value, bool) and isinstance(value, int) and value >= 0
+
+
+def _validate_baseline(before: object) -> str | None:
+    if not isinstance(before, dict) or not isinstance(before.get("slices"), dict):
+        return "--baseline must contain a 'slices' object"
+    frames = before.get("frames")
+    if frames is not None:
+        if not isinstance(frames, dict):
+            return "--baseline 'frames' must be an object or null"
+        for field in ("median_ms", "p99_ms"):
+            if not _is_finite_nonneg_number(frames.get(field)):
+                return f"--baseline 'frames.{field}' must be a finite nonnegative number"
+    for name, entry in before["slices"].items():
+        if not isinstance(entry, dict):
+            return f"--baseline slice {name!r} must be an object"
+        if not _is_nonneg_int(entry.get("count")):
+            return f"--baseline slice {name!r} must have a nonnegative integer 'count'"
+        if not _is_finite_nonneg_number(entry.get("median_ms")):
+            return f"--baseline slice {name!r} must have a finite nonnegative 'median_ms'"
+    return None
+
+
 def regressions(now: dict, before: dict, tolerance: float) -> list[str]:
     """What in `now` is more than `tolerance` percent slower than in `before`."""
     found = []
@@ -178,12 +206,13 @@ def main() -> int:
         try:
             with open(args.baseline, encoding="utf-8") as f:
                 before = json.load(f)
-        except OSError as error:
+        except (OSError, UnicodeDecodeError) as error:
             parser.error(f"--baseline could not be read: {error}")
         except json.JSONDecodeError as error:
             parser.error(f"--baseline must contain valid JSON: {error}")
-        if not isinstance(before, dict) or not isinstance(before.get("slices"), dict):
-            parser.error("--baseline must contain a 'slices' object")
+        baseline_error = _validate_baseline(before)
+        if baseline_error is not None:
+            parser.error(baseline_error)
     shell = find_shell(args.trace_processor)
 
     names = [c.strip() for c in args.categories.split(",") if c.strip()]

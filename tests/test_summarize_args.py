@@ -250,3 +250,54 @@ class SummarizeArgsTest(unittest.TestCase):
                 self.assertEqual(exit_result.exception.code, 2)
                 self.assertIn("--tolerance must be nonnegative", stderr.getvalue())
                 find_shell.assert_not_called()
+
+    def test_reports_non_utf8_baseline_as_argument_error(self):
+        with tempfile.TemporaryDirectory() as folder:
+            baseline = Path(folder) / "binary.perfetto-trace"
+            baseline.write_bytes(b"\xff\xfe\x00\x01")
+            argv = ["summarize.py", __file__, "--baseline", str(baseline)]
+            stderr = io.StringIO()
+            with (
+                patch.object(sys, "argv", argv),
+                contextlib.redirect_stderr(stderr),
+                patch.object(summarize, "find_shell") as find_shell,
+            ):
+                with self.assertRaises(SystemExit) as result:
+                    summarize.main()
+            self.assertEqual(result.exception.code, 2)
+            self.assertIn("--baseline could not be read", stderr.getvalue())
+            find_shell.assert_not_called()
+
+    def test_rejects_malformed_baseline_metrics_before_opening_trace(self):
+        invalid_payloads = [
+            ("non_object_frames", '{"frames": [], "slices": {}}'),
+            ("missing_frame_p99", '{"frames": {"median_ms": 1.0}, "slices": {}}'),
+            ("nonfinite_frame_median", '{"frames": {"median_ms": NaN, "p99_ms": 1.0}, "slices": {}}'),
+            ("bool_frame_median", '{"frames": {"median_ms": true, "p99_ms": 1.0}, "slices": {}}'),
+            ("negative_frame_p99", '{"frames": {"median_ms": 1.0, "p99_ms": -0.5}, "slices": {}}'),
+            ("non_object_slice", '{"slices": {"game/update": "bad"}}'),
+            ("missing_slice_median", '{"slices": {"game/update": {"count": 5}}}'),
+            ("bool_slice_count", '{"slices": {"game/update": {"count": true, "median_ms": 1.0}}}'),
+            ("negative_slice_count", '{"slices": {"game/update": {"count": -1, "median_ms": 1.0}}}'),
+            ("nonfinite_slice_median", '{"slices": {"game/update": {"count": 5, "median_ms": Infinity}}}'),
+            ("negative_slice_median", '{"slices": {"game/update": {"count": 5, "median_ms": -1.0}}}'),
+        ]
+        with tempfile.TemporaryDirectory() as folder:
+            baseline = Path(folder) / "baseline.json"
+            for label, raw in invalid_payloads:
+                with self.subTest(label=label):
+                    baseline.write_text(raw, encoding="utf-8")
+                    argv = ["summarize.py", __file__, "--baseline", str(baseline)]
+                    stderr = io.StringIO()
+                    with (
+                        patch.object(sys, "argv", argv),
+                        patch.object(sys, "stdout"),
+                        contextlib.redirect_stderr(stderr),
+                        patch.object(summarize, "find_shell", return_value="fake-shell") as find_shell,
+                        patch.object(summarize, "query", return_value=[]),
+                    ):
+                        with self.assertRaises(SystemExit) as result:
+                            summarize.main()
+                    self.assertEqual(result.exception.code, 2)
+                    self.assertIn("--baseline", stderr.getvalue())
+                    find_shell.assert_not_called()

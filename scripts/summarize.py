@@ -105,7 +105,13 @@ REGRESSION_MIN_COUNT = 5
 
 
 def _is_finite_nonneg_number(value: object) -> bool:
-    return not isinstance(value, bool) and isinstance(value, (int, float)) and math.isfinite(value) and value >= 0
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or value < 0:
+        return False
+    try:
+        return math.isfinite(value)
+    except OverflowError:
+        # JSON integers can exceed the float range used for trace timings.
+        return False
 
 
 def _is_nonneg_int(value: object) -> bool:

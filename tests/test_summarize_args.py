@@ -281,6 +281,12 @@ class SummarizeArgsTest(unittest.TestCase):
             ("negative_slice_count", '{"slices": {"game/update": {"count": -1, "median_ms": 1.0}}}'),
             ("nonfinite_slice_median", '{"slices": {"game/update": {"count": 5, "median_ms": Infinity}}}'),
             ("negative_slice_median", '{"slices": {"game/update": {"count": 5, "median_ms": -1.0}}}'),
+            ("out_of_range_frame_median", json.dumps({
+                "frames": {"median_ms": 10**309, "p99_ms": 1}, "slices": {},
+            })),
+            ("out_of_range_slice_median", json.dumps({
+                "slices": {"game/update": {"count": 5, "median_ms": 10**309}},
+            })),
         ]
         with tempfile.TemporaryDirectory() as folder:
             baseline = Path(folder) / "baseline.json"

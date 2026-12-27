@@ -20,6 +20,14 @@ class QueryTest(unittest.TestCase):
             "Could not run trace_processor_shell 'local-shell': Exec format error",
         )
 
+    def test_reports_processor_failure_with_non_utf8_stderr(self):
+        failure = subprocess.CompletedProcess(["shell"], 1, stderr=b"cannot open caf\xe9\n")
+        with patch.object(summarize.subprocess, "run", return_value=failure):
+            with self.assertRaises(SystemExit) as result:
+                summarize.query("shell", "trace", "select name from slice")
+
+        self.assertEqual(str(result.exception), "trace_processor_shell failed:\ncannot open caf\ufffd")
+
     def test_preserves_line_endings_in_csv_fields(self):
         csv_output = 'name\r\n"load\rscene"\r\n"load\nscene"\r\n"load\r\nscene"\r\n'
         run = subprocess.run

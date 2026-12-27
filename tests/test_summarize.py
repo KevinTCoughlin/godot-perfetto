@@ -9,6 +9,17 @@ from scripts import summarize
 
 
 class QueryTest(unittest.TestCase):
+    def test_reports_processor_launch_error(self):
+        failure = OSError("Exec format error")
+        with patch.object(summarize.subprocess, "run", side_effect=failure):
+            with self.assertRaises(SystemExit) as result:
+                summarize.query("local-shell", "trace", "select name from slice")
+
+        self.assertEqual(
+            str(result.exception),
+            "Could not run trace_processor_shell 'local-shell': Exec format error",
+        )
+
     def test_preserves_line_endings_in_csv_fields(self):
         csv_output = 'name\r\n"load\rscene"\r\n"load\nscene"\r\n"load\r\nscene"\r\n'
         run = subprocess.run

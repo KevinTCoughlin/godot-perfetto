@@ -69,7 +69,10 @@ def query(shell: str, trace: str, sql: str) -> list[dict[str, str]]:
         with open(path, "w", encoding="utf-8") as f:
             f.write(sql)
         # Text mode would normalize line endings even inside quoted CSV fields.
-        done = subprocess.run([shell, "-q", path, trace], capture_output=True)
+        try:
+            done = subprocess.run([shell, "-q", path, trace], capture_output=True)
+        except OSError as error:
+            sys.exit(f"Could not run trace_processor_shell {shell!r}: {error}")
     if done.returncode != 0:
         sys.exit(f"trace_processor_shell failed:\n{done.stderr.decode('utf-8').strip()}")
     return list(csv.DictReader(io.StringIO(done.stdout.decode("utf-8"), newline="")))

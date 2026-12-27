@@ -330,6 +330,48 @@ func _initialize() -> void:
 	)
 	tab.free()
 
+	# A non-error perfetto:state arriving mid-transfer must not replace the
+	# active receiving status with Ready, Recording, or a previous Saved path.
+	tab = TabUi.new()
+	saved.clear()
+	tab.trace_saved.connect(func(path: String) -> void: saved.append(path))
+	tab.game_started()
+	tab.received("perfetto:trace_begin", [1024])
+	tab.received("perfetto:state", [false, false, "v0.0", OK])
+	_check(
+		tab._status.text == "Receiving the trace...",
+		"state before first chunk keeps receiving status: %s" % tab._status.text
+	)
+	tab.received("perfetto:trace_chunk", [PackedByteArray([1, 2, 3, 4])])
+	tab.received("perfetto:state", [false, false, "v0.0", OK])
+	_check(
+		tab._status.text.begins_with("Receiving the trace: "),
+		"trailing idle state keeps chunk progress status: %s" % tab._status.text
+	)
+	tab.received("perfetto:state", [true, true, "v0.0", OK])
+	_check(
+		tab._status.text.begins_with("Receiving the trace: "),
+		"stale recording state keeps chunk progress status: %s" % tab._status.text
+	)
+	var rest := PackedByteArray()
+	rest.resize(1020)
+	tab.received("perfetto:trace_chunk", [rest])
+	tab.received("perfetto:trace_end", [])
+	tab.received("perfetto:state", [false, false, "v0.0", OK])
+	_check(saved.size() == 1, "first trace saved before second transfer")
+	tab.received("perfetto:trace_begin", [10])
+	tab.received("perfetto:trace_chunk", [PackedByteArray([9])])
+	tab.received("perfetto:state", [false, false, "v0.0", OK])
+	_check(
+		tab._status.text.begins_with("Receiving the trace: "),
+		"state mid-transfer does not revert to previous Saved status: %s" % tab._status.text
+	)
+	tab.received("perfetto:trace_end", [])
+	tab.received("perfetto:state", [false, false, "v0.0", OK])
+	if not tab._last_path.is_empty():
+		DirAccess.remove_absolute(tab._last_path)
+	tab.free()
+
 	for failure in _failures:
 		push_error(failure)
 	if _failures.is_empty():

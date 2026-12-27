@@ -176,6 +176,11 @@ func _on_state(data: Array) -> void:
 	if error != OK:
 		_save_error = ""
 		_refresh("The game answered: %s." % error_string(error))
+	elif _receiving:
+		var status := "Receiving the trace..."
+		if not _incoming.is_empty():
+			status = "Receiving the trace: %s" % _megabytes(_incoming.size(), _expected)
+		_refresh(status)
 	elif recording and not ours:
 		_save_error = ""
 		_refresh("The game is recording to a file of its own; it has to stop first.")

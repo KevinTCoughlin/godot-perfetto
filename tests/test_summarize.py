@@ -28,6 +28,13 @@ class QueryTest(unittest.TestCase):
 
         self.assertEqual(str(result.exception), "trace_processor_shell failed:\ncannot open caf\ufffd")
 
+    def test_replaces_non_utf8_bytes_in_stdout(self):
+        output = subprocess.CompletedProcess(["shell"], 0, stdout=b"name\r\ncaf\xe9\r\n", stderr=b"")
+        with patch.object(summarize.subprocess, "run", return_value=output):
+            rows = summarize.query("shell", "trace", "select name from slice")
+
+        self.assertEqual([row["name"] for row in rows], ["caf\ufffd"])
+
     def test_preserves_line_endings_in_csv_fields(self):
         csv_output = 'name\r\n"load\rscene"\r\n"load\nscene"\r\n"load\r\nscene"\r\n'
         run = subprocess.run

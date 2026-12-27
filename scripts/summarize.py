@@ -22,9 +22,9 @@ file; --baseline JSON compares this trace with such a file from an earlier
 run and fails when the frame time (median or 99th percentile) or any slice's
 median is more than --tolerance percent slower.
 
-It asks Perfetto's trace_processor_shell, found through --trace-processor,
-$TRACE_PROCESSOR, this repository's .cache/tools (scripts/fetch_tools.sh) or
-PATH.
+It asks Perfetto's trace_processor_shell. Pass --trace-processor to use a
+specific executable; otherwise it checks $TRACE_PROCESSOR, this repository's
+.cache/tools (scripts/fetch_tools.sh), then PATH.
 """
 from __future__ import annotations
 
@@ -45,14 +45,19 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 
 
 def find_shell(given: str | None) -> str:
-    candidates = [given, os.environ.get("TRACE_PROCESSOR")]
-    candidates += [str(p) for p in sorted((REPO_ROOT / ".cache" / "tools").glob("*/trace_processor_shell*"))]
-    candidates += [shutil.which("trace_processor_shell"), shutil.which("trace_processor")]
+    if given is not None:
+        candidates = [given]
+    else:
+        candidates = [os.environ.get("TRACE_PROCESSOR")]
+        candidates += [str(p) for p in sorted((REPO_ROOT / ".cache" / "tools").glob("*/trace_processor_shell*"))]
+        candidates += [shutil.which("trace_processor_shell"), shutil.which("trace_processor")]
     for candidate in candidates:
         for path in (candidate, f"{candidate}.exe") if candidate else ():
             if os.path.isfile(path) and os.access(path, os.X_OK):
                 # Launch the file we checked, even if its path is just a filename.
                 return str(Path(path).absolute())
+    if given is not None:
+        sys.exit(f"--trace-processor does not name an executable file: {given!r}")
     sys.exit("No trace_processor_shell found: run scripts/fetch_tools.sh, or pass --trace-processor.")
 
 

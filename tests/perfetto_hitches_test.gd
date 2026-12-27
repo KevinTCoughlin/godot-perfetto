@@ -190,8 +190,33 @@ func _run() -> void:
 		"_abandon() after folder change must remove pending file in old folder"
 	)
 
+	# 7. _prune() ignores unrelated hitch_* files and orders collision
+	# suffixes (_2, ..., _10) numerically rather than lexicographically.
+	var prune_folder := "user://hitches_prune_test_%d" % OS.get_process_id()
+	var prune_global := ProjectSettings.globalize_path(prune_folder)
+	DirAccess.make_dir_recursive_absolute(prune_global)
+	var unrelated := prune_folder.path_join("hitch_0_notes.txt")
+	var base_name := "hitch_2026-12-27_05-00-00_50ms"
+	var oldest := prune_folder.path_join(base_name + ".perfetto-trace")
+	var second := prune_folder.path_join(base_name + "_2.perfetto-trace")
+	var tenth := prune_folder.path_join(base_name + "_10.perfetto-trace")
+	var eleventh := prune_folder.path_join(base_name + "_11.perfetto-trace")
+	for file_path: String in [unrelated, oldest, second, tenth, eleventh]:
+		var f := FileAccess.open(file_path, FileAccess.WRITE)
+		if f != null:
+			f.store_buffer(PackedByteArray([1]))
+			f.close()
+	hitches.folder = prune_folder
+	hitches.keep = 2
+	hitches._prune(eleventh.get_file())
+	_check(FileAccess.file_exists(unrelated), "_prune() must keep unrelated hitch_* files")
+	_check(not FileAccess.file_exists(oldest), "_prune() deletes oldest collision trace")
+	_check(not FileAccess.file_exists(second), "_prune() deletes _2 before _10")
+	_check(FileAccess.file_exists(tenth), "_prune() keeps _10 over _2")
+	_check(FileAccess.file_exists(eleventh), "_prune() keeps newest trace")
+
 	hitches.free()
-	for dir_path: String in [global_folder, moved_global, third_global]:
+	for dir_path: String in [global_folder, moved_global, third_global, prune_global]:
 		if DirAccess.dir_exists_absolute(dir_path):
 			for file in DirAccess.get_files_at(dir_path):
 				DirAccess.remove_absolute(dir_path.path_join(file))

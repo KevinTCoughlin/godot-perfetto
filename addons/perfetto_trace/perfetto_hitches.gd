@@ -168,13 +168,42 @@ func _abandon() -> void:
 func _prune(newest: String) -> void:
 	var saved: Array[String] = []
 	for file in DirAccess.get_files_at(folder):
-		if file.begins_with("hitch_") and file != PENDING_NAME and file != newest:
+		if (
+			file.begins_with("hitch_")
+			and file.ends_with(".perfetto-trace")
+			and file != PENDING_NAME
+			and file != newest
+		):
 			saved.append(file)
 	# The names begin with the time, so they sort by age, but only to the
 	# second: within one they sort by the frame's milliseconds, and a 120 ms
 	# hitch saved after a 300 ms one sorted first and was deleted as the
 	# oldest. A `keep` below 1 (the project setting is not held to the
 	# inspector's range) deleted it too, before hitch_saved named it.
-	saved.sort()
+	# Collision suffixes (`_2`, ..., `_10`) are ordered numerically so `_10`
+	# is not treated as older than `_2`.
+	saved.sort_custom(_older_hitch)
 	while saved.size() > maxi(keep, 1) - 1:
 		DirAccess.remove_absolute(folder.path_join(saved.pop_front()))
+
+
+static func _split_hitch_name(file: String) -> Array:
+	var stem := file.trim_suffix(".perfetto-trace")
+	var sep := stem.rfind("_")
+	if sep > 0:
+		var tail := stem.substr(sep + 1)
+		if tail.is_valid_int():
+			var num := tail.to_int()
+			if num >= 2 and str(num) == tail:
+				return [stem.substr(0, sep), num]
+	return [stem, 1]
+
+
+static func _older_hitch(a: String, b: String) -> bool:
+	var a_key := _split_hitch_name(a)
+	var b_key := _split_hitch_name(b)
+	if a_key[0] != b_key[0]:
+		return a_key[0] < b_key[0]
+	if a_key[1] != b_key[1]:
+		return a_key[1] < b_key[1]
+	return a < b

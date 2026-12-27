@@ -155,8 +155,10 @@ printf '%s\n' "$TEXT" | "$ADB" shell perfetto --txt -c - -o "$REMOTE" &
 RECORDER=$!
 if [[ -n "$PACKAGE" ]]; then
 	sleep 1
-	"$ADB" shell am force-stop "$PACKAGE"
-	"$ADB" shell monkey -p "$PACKAGE" -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1
+	if kill -0 "$RECORDER" 2>/dev/null; then
+		"$ADB" shell am force-stop "$PACKAGE"
+		"$ADB" shell monkey -p "$PACKAGE" -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1
+	fi
 fi
 wait "$RECORDER"
 RECORDER=""

@@ -69,6 +69,7 @@ func run(fuzz_seed := 1, requests := 300) -> PackedStringArray:
 	else:
 		_check_oversized_complete_request(server, trace)
 		_check_path_decoding(server, trace)
+		_check_slow_reader_does_not_block(server)
 	for index in requests:
 		if not server.is_serving() and server.serve(trace, NAME).is_empty():
 			_failures.append("fuzz: could not listen on 127.0.0.1:9001")
@@ -248,6 +249,134 @@ func _check_path_decoding(server: RefCounted, trace: PackedByteArray) -> void:
 			_failures.append(
 				"fuzz path (%s): got %s; want 200 with full trace" % [file_case[2], status]
 			)
+
+
+## A slow or stalled client fetching a large trace must not block poll(), must
+## still receive the whole trace once it reads, and must stop serving if the
+## deadline expires.
+func _check_slow_reader_does_not_block(server: RefCounted) -> void:
+	var big := PackedByteArray()
+	big.resize(2 * 1024 * 1024)
+	big.fill(42)
+	big[0] = 1
+	big[1024 * 1024] = 2
+	big[big.size() - 1] = 3
+	if server.serve(big, "big.perfetto-trace").is_empty():
+		_failures.append("fuzz slow reader: could not listen on 127.0.0.1:9001")
+		return
+
+	var done_lock := Mutex.new()
+	var done_state := [false]
+	var thread := Thread.new()
+	thread.start(_fetch_delayed_client.bind(done_lock, done_state, 350))
+
+	var max_poll_ms := 0
+	var deadline := Time.get_ticks_msec() + 6000
+	while Time.get_ticks_msec() < deadline:
+		done_lock.lock()
+		var finished: bool = done_state[0]
+		done_lock.unlock()
+		if finished:
+			break
+		var poll_start := Time.get_ticks_msec()
+		server.poll()
+		var poll_ms := Time.get_ticks_msec() - poll_start
+		if poll_ms > max_poll_ms:
+			max_poll_ms = poll_ms
+		OS.delay_msec(5)
+	var result: Array = thread.wait_to_finish()
+	if not result[0]:
+		_failures.append("fuzz slow reader: client did not connect")
+		return
+	if max_poll_ms >= 200:
+		_failures.append(
+			"fuzz slow reader: poll() blocked for %d ms while client paused reading" % max_poll_ms
+		)
+		return
+	var answer: PackedByteArray = result[1]
+	var status := answer.slice(0, 12).get_string_from_ascii()
+	var split := answer.get_string_from_ascii().find("\r\n\r\n")
+	if (
+		not status.begins_with("HTTP/1.1 200")
+		or split == -1
+		or answer.slice(split + 4) != big
+		or server.is_serving()
+	):
+		var body_len := answer.size() - (split + 4) if split != -1 else -1
+		_failures.append(
+			(
+				"fuzz slow reader: got %s len=%d (expected %d, serving=%s)"
+				% [status, body_len, big.size(), server.is_serving()]
+			)
+		)
+		return
+	_check_stalled_deadline(server, big)
+
+
+func _check_stalled_deadline(server: RefCounted, big: PackedByteArray) -> void:
+	if server.serve(big, "big.perfetto-trace").is_empty():
+		_failures.append("fuzz slow reader deadline: could not listen on 127.0.0.1:9001")
+		return
+	var stalled := _connect(server)
+	if stalled == null:
+		return
+	var req := ("GET /big.perfetto-trace HTTP/1.1\r\nHost: %s\r\n\r\n" % HOST).to_ascii_buffer()
+	stalled.put_data(req)
+	var start_deadline := Time.get_ticks_msec() + 500
+	while Time.get_ticks_msec() < start_deadline:
+		var poll_start := Time.get_ticks_msec()
+		server.poll()
+		var poll_ms := Time.get_ticks_msec() - poll_start
+		if poll_ms >= 200:
+			stalled.disconnect_from_host()
+			_failures.append("fuzz slow reader deadline: poll() blocked for %d ms" % poll_ms)
+			return
+		if not server._out_body_sent.is_empty() and server._out_body_sent[0] >= 0:
+			break
+		OS.delay_msec(1)
+	server._deadline = Time.get_ticks_msec() - 1
+	server.poll()
+	var still_serving: bool = server.is_serving()
+	stalled.disconnect_from_host()
+	if still_serving:
+		_failures.append("fuzz slow reader deadline: server stayed active past deadline")
+
+
+func _fetch_delayed_client(done_lock: Mutex, done_state: Array, pause_msec: int) -> Array:
+	var client := StreamPeerTCP.new()
+	client.connect_to_host("127.0.0.1", TraceServer.PORT)
+	var connect_deadline := Time.get_ticks_msec() + 1000
+	while Time.get_ticks_msec() < connect_deadline:
+		client.poll()
+		if client.get_status() == StreamPeerTCP.STATUS_CONNECTED:
+			break
+		if client.get_status() != StreamPeerTCP.STATUS_CONNECTING:
+			break
+		OS.delay_msec(1)
+	var connected := client.get_status() == StreamPeerTCP.STATUS_CONNECTED
+	var answer := PackedByteArray()
+	if connected:
+		var req := (
+			"GET /big.perfetto-trace HTTP/1.1\r\nHost: %s\r\n\r\n" % HOST
+		).to_ascii_buffer()
+		client.put_data(req)
+		# Pause before reading so a synchronous put_data() blocks poll().
+		OS.delay_msec(pause_msec)
+		var read_deadline := Time.get_ticks_msec() + 5000
+		while Time.get_ticks_msec() < read_deadline:
+			client.poll()
+			if client.get_status() != StreamPeerTCP.STATUS_CONNECTED:
+				break
+			var available := client.get_available_bytes()
+			if available > 0:
+				answer.append_array(client.get_data(available)[1])
+			else:
+				OS.delay_msec(1)
+	client.disconnect_from_host()
+	done_lock.lock()
+	done_state[0] = true
+	done_lock.unlock()
+	return [connected, answer]
 
 
 ## A header line of random bytes, never a line break.

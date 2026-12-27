@@ -384,6 +384,46 @@ class RecordAndroidDurationTest(unittest.TestCase):
             finally:
                 readonly_dir.chmod(0o755)
 
+    def test_failed_recorder_skips_app_restart(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            work = Path(tmp)
+            out = work / "trace.perfetto-trace"
+            call_log = work / "adb_calls.log"
+            stub_adb = work / "failing_recorder_adb.sh"
+            stub_adb.write_text(
+                "#!/usr/bin/env bash\n"
+                "set -euo pipefail\n"
+                'echo "$*" >>"$CALL_LOG"\n'
+                'case "${1:-}" in\n'
+                '  get-serialno) echo "fake-device" ;;\n'
+                "  shell)\n"
+                '    if [[ "${2:-}" == "perfetto" ]]; then\n'
+                "      cat >/dev/null\n"
+                '      echo "perfetto failed" >&2\n'
+                "      exit 1\n"
+                "    fi\n"
+                "    ;;\n"
+                "esac\n"
+                "exit 0\n",
+                newline="\n",
+            )
+            stub_adb.chmod(0o755)
+            env = os.environ.copy()
+            env["ADB"] = str(stub_adb)
+            env["CALL_LOG"] = str(call_log)
+            result = subprocess.run(
+                [BASH, str(SCRIPT), "-o", str(out), "-t", "2", "-p", "com.example.game"],
+                capture_output=True,
+                text=True,
+                env=env,
+            )
+            self.assertNotEqual(result.returncode, 0)
+            calls = call_log.read_text().splitlines()
+            self.assertFalse(
+                any("force-stop" in line or "monkey" in line for line in calls),
+                f"must not restart app when perfetto already exited: {calls}",
+            )
+
 
 if __name__ == "__main__":
     unittest.main()

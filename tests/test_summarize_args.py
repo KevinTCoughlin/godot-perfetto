@@ -37,6 +37,20 @@ class SummarizeArgsTest(unittest.TestCase):
             finally:
                 os.chdir(previous)
 
+    def test_invalid_explicit_processor_path_does_not_fall_back(self):
+        with tempfile.TemporaryDirectory() as folder:
+            fallback = Path(folder) / "fallback.exe"
+            fallback.touch()
+            fallback.chmod(0o755)
+            with patch.dict(os.environ, {"TRACE_PROCESSOR": str(fallback)}):
+                self.assertEqual(summarize.find_shell(None), str(fallback))
+                for given in ("", str(Path(folder) / "missing.exe"), folder):
+                    with self.subTest(given=given):
+                        with self.assertRaises(SystemExit) as result:
+                            summarize.find_shell(given)
+                        self.assertIn("--trace-processor", str(result.exception))
+                        self.assertIn(repr(given), str(result.exception))
+
     def test_json_output_cannot_overwrite_the_input_trace(self):
         with tempfile.TemporaryDirectory() as folder:
             trace = Path(folder) / "game.pftrace"

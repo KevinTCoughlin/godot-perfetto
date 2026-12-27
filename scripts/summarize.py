@@ -75,7 +75,7 @@ def query(shell: str, trace: str, sql: str) -> list[dict[str, str]]:
             sys.exit(f"Could not run trace_processor_shell {shell!r}: {error}")
     if done.returncode != 0:
         sys.exit(f"trace_processor_shell failed:\n{done.stderr.decode('utf-8', errors='replace').strip()}")
-    return list(csv.DictReader(io.StringIO(done.stdout.decode("utf-8"), newline="")))
+    return list(csv.DictReader(io.StringIO(done.stdout.decode("utf-8", errors="replace"), newline="")))
 
 
 def quoted(text: str) -> str:

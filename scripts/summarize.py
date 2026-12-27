@@ -195,6 +195,8 @@ def main() -> int:
         parser.error("--tolerance must be finite")
     if args.tolerance < 0:
         parser.error("--tolerance must be nonnegative")
+    if args.baseline == "":
+        parser.error("--baseline path must not be empty")
     if not os.path.isfile(args.trace):
         sys.exit(f"No such trace: {args.trace}")
     if args.json:

@@ -302,6 +302,34 @@ func _initialize() -> void:
 		DirAccess.remove_absolute(tab._last_path)
 	tab.free()
 
+	# Chunks exceeding the declared trace_begin size must abort the transfer
+	# immediately instead of growing _incoming and misreporting it as short.
+	tab = TabUi.new()
+	saved.clear()
+	tab.trace_saved.connect(func(path: String) -> void: saved.append(path))
+	tab.game_started()
+	tab.received("perfetto:state", [true, true, "v0.0", OK])
+	tab.received("perfetto:trace_begin", [4])
+	tab.received("perfetto:trace_chunk", [PackedByteArray([1, 2, 3])])
+	tab.received("perfetto:trace_chunk", [PackedByteArray([4, 5, 6])])
+	_check(not tab._receiving, "oversized chunk aborts active transfer immediately")
+	_check(not tab._recording, "oversized chunk clears recording flag")
+	_check(tab._incoming.is_empty(), "oversized chunk drops buffered bytes immediately")
+	_check(
+		tab._status.text.begins_with("The trace arrived larger than expected: "),
+		"oversized chunk reports overflow error: %s" % tab._status.text
+	)
+	tab.received("perfetto:trace_chunk", [PackedByteArray([7, 8])])
+	tab.received("perfetto:trace_end", [])
+	tab.received("perfetto:state", [false, false, "v0.0", OK])
+	_check(saved.is_empty(), "oversized transfer must not emit trace_saved")
+	_check(tab._incoming.is_empty(), "trailing chunks after overflow are ignored")
+	_check(
+		tab._status.text.begins_with("The trace arrived larger than expected: "),
+		"overflow error survives trace_end and trailing state: %s" % tab._status.text
+	)
+	tab.free()
+
 	for failure in _failures:
 		push_error(failure)
 	if _failures.is_empty():

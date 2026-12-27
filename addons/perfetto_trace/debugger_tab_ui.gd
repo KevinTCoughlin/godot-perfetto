@@ -138,7 +138,20 @@ func received(message: String, data: Array) -> bool:
 		"perfetto:trace_chunk":
 			if not _receiving or data.is_empty() or not (data[0] is PackedByteArray):
 				return true
-			_incoming.append_array(data[0])
+			var chunk: PackedByteArray = data[0]
+			if chunk.size() > _expected - _incoming.size():
+				var total := _incoming.size() + chunk.size()
+				_save_error = (
+					"The trace arrived larger than expected: %s." % _megabytes(total, _expected)
+				)
+				_receiving = false
+				_recording = false
+				_pending = false
+				_expected = 0
+				_incoming = PackedByteArray()
+				_refresh(_save_error)
+				return true
+			_incoming.append_array(chunk)
 			_refresh("Receiving the trace: %s" % _megabytes(_incoming.size(), _expected))
 		"perfetto:trace_end":
 			if not _receiving:

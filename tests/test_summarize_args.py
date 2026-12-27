@@ -125,6 +125,38 @@ class SummarizeArgsTest(unittest.TestCase):
         self.assertIn("--baseline path must not be empty", stderr.getvalue())
         find_shell.assert_not_called()
 
+    def test_rejects_an_explicitly_empty_json_output_path(self):
+        argv = ["summarize.py", __file__, "--json", ""]
+        stderr = io.StringIO()
+        with (
+            patch.object(sys, "argv", argv),
+            patch.object(sys, "stdout"),
+            contextlib.redirect_stderr(stderr),
+            patch.object(summarize, "find_shell", return_value="fake-shell") as find_shell,
+            patch.object(summarize, "query", return_value=[]),
+        ):
+            with self.assertRaises(SystemExit) as result:
+                summarize.main()
+        self.assertEqual(result.exception.code, 2)
+        self.assertIn("--json path must not be empty", stderr.getvalue())
+        find_shell.assert_not_called()
+
+    def test_rejects_an_explicitly_empty_frame_name(self):
+        argv = ["summarize.py", __file__, "--frame", ""]
+        stderr = io.StringIO()
+        with (
+            patch.object(sys, "argv", argv),
+            patch.object(sys, "stdout"),
+            contextlib.redirect_stderr(stderr),
+            patch.object(summarize, "find_shell", return_value="fake-shell") as find_shell,
+            patch.object(summarize, "query", return_value=[]),
+        ):
+            with self.assertRaises(SystemExit) as result:
+                summarize.main()
+        self.assertEqual(result.exception.code, 2)
+        self.assertIn("--frame name must not be empty", stderr.getvalue())
+        find_shell.assert_not_called()
+
     def test_reports_unreadable_baseline_as_argument_error(self):
         with tempfile.TemporaryDirectory() as folder:
             for baseline in (Path(folder) / "missing.json", Path(folder)):

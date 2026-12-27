@@ -180,6 +180,8 @@ def main() -> int:
     parser.add_argument("--baseline", metavar="JSON", help="fail if slower than this earlier --json file")
     parser.add_argument("--tolerance", type=float, default=20.0, help="percent slower that --baseline allows (default 20)")
     args = parser.parse_args()
+    if args.frame == "":
+        parser.error("--frame name must not be empty")
     if args.max_over is not None:
         if not args.frame:
             parser.error("--max-over needs --frame")
@@ -195,6 +197,8 @@ def main() -> int:
         parser.error("--tolerance must be finite")
     if args.tolerance < 0:
         parser.error("--tolerance must be nonnegative")
+    if args.json == "":
+        parser.error("--json path must not be empty")
     if args.baseline == "":
         parser.error("--baseline path must not be empty")
     if not os.path.isfile(args.trace):

@@ -356,9 +356,7 @@ func _fetch_delayed_client(done_lock: Mutex, done_state: Array, pause_msec: int)
 	var connected := client.get_status() == StreamPeerTCP.STATUS_CONNECTED
 	var answer := PackedByteArray()
 	if connected:
-		var req := (
-			"GET /big.perfetto-trace HTTP/1.1\r\nHost: %s\r\n\r\n" % HOST
-		).to_ascii_buffer()
+		var req := ("GET /big.perfetto-trace HTTP/1.1\r\nHost: %s\r\n\r\n" % HOST).to_ascii_buffer()
 		client.put_data(req)
 		# Pause before reading so a synchronous put_data() blocks poll().
 		OS.delay_msec(pause_msec)

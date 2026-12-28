@@ -40,7 +40,13 @@ while getopts "o:c:p:t:g:s:x:h" opt; do
 		p) PACKAGE="$OPTARG" ;;
 		t) SECONDS_TO_RECORD="$OPTARG"; DURATION_SET=1 ;;
 		g) CATEGORIES+=("$OPTARG") ;;
-		s) export ANDROID_SERIAL="$OPTARG" ;;
+		s)
+			if [[ -z "$OPTARG" ]]; then
+				echo "Device serial (-s) must not be empty." >&2
+				exit 2
+			fi
+			export ANDROID_SERIAL="$OPTARG"
+			;;
 		x) EXTRAS+=("$OPTARG") ;;
 		h) sed -n '6,23p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
 		*) exit 2 ;;

@@ -182,6 +182,8 @@ func _on_state(data: Array) -> void:
 	elif _recording:
 		_save_error = ""
 		_refresh("Recording. Perfetto SDK %s." % data[2])
+	elif _receiving:
+		_refresh(_status.text)
 	elif not _save_error.is_empty():
 		_refresh(_save_error)
 	elif _last_path.is_empty():

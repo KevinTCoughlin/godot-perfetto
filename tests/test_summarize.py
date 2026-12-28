@@ -105,6 +105,18 @@ class FrameSummaryTest(unittest.TestCase):
             ):
                 self.assertEqual(summarize.main(), 0)
 
+    def test_zero_worst_skips_breakdown_but_still_checks_frame_budget(self):
+        argv = ["summarize.py", __file__, "--frame", "frame", "--worst", "0", "--max-over", "0"]
+        frames = [dict(n="1", over="1", p50="20000000", p99="20000000", longest="20000000")]
+        with (
+            patch("sys.argv", argv),
+            patch("sys.stdout"),
+            patch.object(summarize, "find_shell", return_value="shell"),
+            patch.object(summarize, "query", side_effect=[[], [], frames, []]) as query,
+        ):
+            self.assertEqual(summarize.main(), 1)
+        self.assertEqual(query.call_count, 3)
+
     def test_literal_null_child_name(self):
         frames = [dict(n="1", over="0", p50="2000000", p99="2000000", longest="2000000")]
         children = [dict(id="1", at="0", dur="2000000", child="[NULL]", child_total="1000000", child_n="1")]

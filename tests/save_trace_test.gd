@@ -218,9 +218,18 @@ func _initialize() -> void:
 	)
 	tab.received("perfetto:trace_chunk", [PackedByteArray([1, 2, 3])])
 	_check(tab._record.disabled, "record/stop button stays disabled across chunks")
+	var receiving_status := tab._status.text
 	# Even if a trailing state clears _recording before transfer finishes,
-	# controls stay disabled and game_stopped() still reports a lost recording.
+	# controls stay disabled, status stays on transfer progress, and
+	# game_stopped() still reports a lost recording.
 	tab.received("perfetto:state", [false, false, "v0.0", OK])
+	_check(
+		(
+			tab._status.text == receiving_status
+			and receiving_status.begins_with("Receiving the trace: ")
+		),
+		"trailing state mid-transfer must preserve receiving status: %s" % tab._status.text
+	)
 	_check(tab._record.disabled, "record/stop stays disabled until trace_end")
 	_check(not tab._buffer.editable, "buffer spinbox stays disabled until trace_end")
 	_check(not tab._categories.editable, "categories edit stays disabled until trace_end")

@@ -180,7 +180,7 @@ def main() -> int:
     parser.add_argument("trace")
     parser.add_argument("--frame", metavar="NAME", help="the slice that wraps one frame's work")
     parser.add_argument("--budget-ms", type=float, default=1000.0 / 60.0, help="a frame's budget (default 16.67)")
-    parser.add_argument("--worst", type=int, default=5, help="how many of the longest frames to break down")
+    parser.add_argument("--worst", type=int, default=5, help="how many of the longest frames to break down (0 skips it)")
     parser.add_argument("--categories", default="", help="comma-separated; default: every track-event category")
     parser.add_argument("--trace-processor", metavar="PATH")
     parser.add_argument("--max-over", type=int, metavar="N", help="fail if more than N frames ran over the budget (N >= 0)")
@@ -349,16 +349,13 @@ def main() -> int:
     # slice on a track of its own (like the Trace autoload's) has no thread
     # children: also show the outermost slices any thread began while it ran,
     # even if they share the frame's category.
-    worst = query(
-        shell,
-        args.trace,
-        f"""
+    worst_sql = f"""
         with worst as (
           select s.id, s.ts, s.dur,
                  s.track_id not in (select id from thread_track) as on_track
           from slice s
           where {in_categories} and s.name = {quoted(args.frame)} and s.dur > 0
-          order by s.dur desc limit {max(args.worst, 0)}
+          order by s.dur desc limit {args.worst}
         )
         select w.id, w.ts - (select start_ts from trace_bounds) as at, w.dur,
                {text("c.name")} as child, sum(c.dur) as child_total, count(c.name) as child_n
@@ -368,8 +365,9 @@ def main() -> int:
               and c.ts >= w.ts and c.ts < w.ts + w.dur
               and c.track_id in (select id from thread_track)))
         group by w.id, c.name order by w.dur desc, w.id, child_total desc;
-        """,
-    )
+    """
+    # Each query loads the trace again, even with LIMIT 0.
+    worst = query(shell, args.trace, worst_sql) if args.worst > 0 else []
     seen: dict[str, list[str]] = {}
     heads: dict[str, str] = {}
     for row in worst:

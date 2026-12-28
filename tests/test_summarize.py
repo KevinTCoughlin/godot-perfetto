@@ -1,3 +1,4 @@
+import os
 import sqlite3
 import subprocess
 import sys
@@ -9,6 +10,14 @@ from scripts import summarize
 
 
 class QueryTest(unittest.TestCase):
+    def test_passes_dash_prefixed_trace_as_a_filename(self):
+        output = subprocess.CompletedProcess(["shell"], 0, stdout=b"name\n", stderr=b"")
+        with patch.object(summarize.subprocess, "run", return_value=output) as run:
+            summarize.query("shell", "-capture.pftrace", "select name from slice")
+
+        command = run.call_args.args[0]
+        self.assertEqual(command[-1], os.path.join(".", "-capture.pftrace"))
+
     def test_reports_processor_launch_error(self):
         failure = OSError("Exec format error")
         with patch.object(summarize.subprocess, "run", side_effect=failure):

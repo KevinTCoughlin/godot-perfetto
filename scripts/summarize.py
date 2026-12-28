@@ -62,6 +62,9 @@ def find_shell(given: str | None) -> str:
 
 
 def query(shell: str, trace: str, sql: str) -> list[dict[str, str]]:
+    # Keep a leading dash in a relative filename from being parsed as an option.
+    if trace.startswith("-"):
+        trace = os.path.join(os.curdir, trace)
     # A file of its own, closed before the shell opens it: Windows refuses a
     # second open of a NamedTemporaryFile.
     with tempfile.TemporaryDirectory() as folder:

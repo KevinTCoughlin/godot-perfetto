@@ -30,6 +30,14 @@ class RecordAndroidDurationTest(unittest.TestCase):
         )
         return result, config
 
+    def test_rejects_unexpected_positional_arguments_before_recording(self) -> None:
+        for args in (("stray", "-t", "1"), ("--", "stray")):
+            with self.subTest(args=args), tempfile.TemporaryDirectory() as tmp:
+                result, config = self._run(Path(tmp), *args)
+                self.assertEqual(result.returncode, 2, result.stderr)
+                self.assertIn("Unexpected argument: stray", result.stderr)
+                self.assertFalse(config.exists(), "no config should be sent to adb")
+
     def test_leading_zero_durations_are_parsed_as_decimal(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             work = Path(tmp)

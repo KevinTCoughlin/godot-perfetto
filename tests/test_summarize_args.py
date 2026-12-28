@@ -239,6 +239,22 @@ class SummarizeArgsTest(unittest.TestCase):
         self.assertIn("--max-over must be nonnegative", stderr.getvalue())
         find_shell.assert_not_called()
 
+    def test_rejects_negative_worst_before_opening_trace(self):
+        argv = ["summarize.py", __file__, "--frame", "frame", "--worst", "-1"]
+        stderr = io.StringIO()
+        with (
+            patch.object(sys, "argv", argv),
+            patch.object(sys, "stdout"),
+            contextlib.redirect_stderr(stderr),
+            patch.object(summarize, "find_shell", return_value="fake-shell") as find_shell,
+            patch.object(summarize, "query", return_value=[]),
+        ):
+            with self.assertRaises(SystemExit) as exit_result:
+                summarize.main()
+        self.assertEqual(exit_result.exception.code, 2)
+        self.assertIn("--worst must be nonnegative", stderr.getvalue())
+        find_shell.assert_not_called()
+
     def test_zero_max_over_allows_no_over_budget_frames(self):
         argv = ["summarize.py", __file__, "--frame", "frame", "--max-over", "0"]
         for over in (0, 1):

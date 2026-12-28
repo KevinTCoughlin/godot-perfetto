@@ -5,6 +5,12 @@ before 1.0 a minor version may change the API.
 
 ## Unreleased
 
+- After the SDK dropped packets (a burst that outran its 256 KiB shared
+  memory, as the stress test's odd input can), later events on that thread
+  stayed unreadable until the session next cleared incremental state, up to
+  a second later. A loaded runner could delay that clear further, and the
+  macOS tests then missed `after_odd` and `flow step`. The next event on the
+  thread now writes the names again as soon as the writer reports a drop.
 - An opt-in Linux workflow tries the tests on a later Godot snapshot
   (4.9-dev1 by default). Required CI still runs 4.4.1, 4.7.2 and 4.8, and
   godot-cpp stays pinned to 4.4.1.

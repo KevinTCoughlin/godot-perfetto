@@ -81,6 +81,21 @@ thread_local uint64_t pending_flow = 0;
 constexpr size_t MAX_SEEN_TRACKS = 1024;
 constexpr uint32_t SEEN_TRACKS_CHECK_EVERY = 64;
 thread_local uint32_t track_events_until_check = 0;
+/// After an event: once this thread's writer has dropped packets, start
+/// incremental state over so the next event writes the names again. The
+/// reader skips every later packet on the sequence until that happens. The
+/// session's periodic clear can be a second away, and a loaded machine can
+/// delay it further. The rewrite itself can miss the shared memory too, and
+/// neither drop_count() nor written() says whether a packet landed, so after
+/// the first drop every later event on the thread starts the state over.
+/// Never inside an event, where the SDK is still writing what it interned.
+void recover_dropped_state() {
+	TrackEvent::Trace([](perfetto::internal::TrackEventDataSource::TraceContext p_ctx) {
+		if (p_ctx.drop_count() > 0) {
+			p_ctx.GetIncrementalState()->Clear();
+		}
+	});
+}
 
 /// After an event on a named or counter track: clears the calling thread's
 /// incremental state, in every session, once it has described more than
@@ -99,6 +114,15 @@ void bound_seen_tracks() {
 			state->Clear();
 		}
 	});
+}
+
+void after_event() {
+	recover_dropped_state();
+}
+
+void after_track_event() {
+	recover_dropped_state();
+	bound_seen_tracks();
 }
 
 /// The dictionary as the event's debug annotations, shown as its arguments.
@@ -329,6 +353,7 @@ void shutdown_tracing() {
 					[&m_args](perfetto::EventContext p_ctx) { add_args(p_ctx, m_args); }); \
 		} \
 		pending_flow = 0; \
+		after_event(); \
 	} while (false)
 
 #define GP_INSTANT(m_category, m_name, m_args) \
@@ -341,6 +366,7 @@ void shutdown_tracing() {
 					[&m_args](perfetto::EventContext p_ctx) { add_args(p_ctx, m_args); }); \
 		} \
 		pending_flow = 0; \
+		after_event(); \
 	} while (false)
 
 #define GP_BEGIN_ON(m_category, m_track, m_id, m_name, m_args) \
@@ -354,7 +380,7 @@ void shutdown_tracing() {
 					[&m_args](perfetto::EventContext p_ctx) { add_args(p_ctx, m_args); }); \
 		} \
 		pending_flow = 0; \
-		bound_seen_tracks(); \
+		after_track_event(); \
 	} while (false)
 
 #define GP_INSTANT_ON(m_category, m_track, m_id, m_name, m_args) \
@@ -368,7 +394,7 @@ void shutdown_tracing() {
 					[&m_args](perfetto::EventContext p_ctx) { add_args(p_ctx, m_args); }); \
 		} \
 		pending_flow = 0; \
-		bound_seen_tracks(); \
+		after_track_event(); \
 	} while (false)
 
 // An end takes no flow: a flow is a step of the next slice begun, not of one
@@ -384,6 +410,7 @@ void shutdown_tracing() {
 		} else { \
 			TRACE_EVENT_END(m_category, [&m_args](perfetto::EventContext p_ctx) { add_annotations(p_ctx, m_args); }); \
 		} \
+		after_event(); \
 	} while (false)
 
 #define GP_END_ON(m_category, m_track, m_id, m_args) \
@@ -395,6 +422,7 @@ void shutdown_tracing() {
 			TRACE_EVENT_END(m_category, named_track(dynamic(gp_track), m_id), \
 					[&m_args](perfetto::EventContext p_ctx) { add_annotations(p_ctx, m_args); }); \
 		} \
+		after_event(); \
 	} while (false)
 
 #define GP_COUNTER(m_category, m_name, m_value, m_unit) \
@@ -402,7 +430,7 @@ void shutdown_tracing() {
 		const CharString gp_name = (m_name).utf8(); \
 		const CharString gp_unit = (m_unit).utf8(); \
 		TRACE_COUNTER(m_category, counter_track(dynamic(gp_name), gp_unit.get_data()), m_value); \
-		bound_seen_tracks(); \
+		after_track_event(); \
 	} while (false)
 // NOLINTEND(cppcoreguidelines-macro-usage)
 

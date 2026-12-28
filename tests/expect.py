@@ -23,6 +23,10 @@ import subprocess
 import sys
 import tempfile
 
+# The stress trace can hold a 64 KiB counter name and the same text as its
+# unit; the default CSV field limit is 128 KiB. 1 MiB fits a Windows C long.
+csv.field_size_limit(1 << 20)
+
 SLICES = """
 select s.name, s.category, s.depth, s.dur > 0 as timed, t.utid as thread, p.name as process
 from slice s

@@ -65,10 +65,12 @@ func _odd_input() -> void:
 			category.counter(text, -INF, text)
 	# That burst (about 1 MB in a few milliseconds, single events over
 	# 256 KiB) can outrun the SDK's 256 KiB shared memory, which drops what
-	# does not fit (TrackEvent's kDrop policy). The thread's events are then
-	# unreadable until it next writes its incremental state, within
-	# incremental_state_period_ms(): 1 s at 8 MiB. The macOS runner did.
-	# What follows that must read.
+	# does not fit (TrackEvent's kDrop policy). Idle so the service can drain
+	# that memory: events written while it is still full are dropped too. The
+	# thread's events stay unreadable until it next writes its incremental
+	# state. A loaded runner (macOS CI did) can delay the session's 1 s clear
+	# past this wait, so the library starts that state over once the writer
+	# reports a drop. What follows that must read.
 	OS.delay_msec(1100)
 	# Ends with nothing open, on the thread and on a track.
 	for i in 10:

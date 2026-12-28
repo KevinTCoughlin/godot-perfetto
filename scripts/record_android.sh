@@ -46,6 +46,11 @@ while getopts "o:c:p:t:g:s:x:h" opt; do
 		*) exit 2 ;;
 	esac
 done
+shift "$((OPTIND - 1))"
+if (( $# > 0 )); then
+	printf 'Unexpected argument: %s\n' "$1" >&2
+	exit 2
+fi
 
 if [[ -z "$OUT" ]]; then
 	echo "Output path must not be empty." >&2

@@ -11,6 +11,7 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parent.parent
 BUILD_SCRIPT = REPO_ROOT / "scripts" / "build.sh"
 FUZZ_SCRIPT = REPO_ROOT / "scripts" / "fuzz.sh"
+PACKAGE_SCRIPT = REPO_ROOT / "scripts" / "package.sh"
 BASH = "/bin/bash" if os.path.exists("/bin/bash") else (shutil.which("bash") or "bash")
 
 
@@ -36,6 +37,24 @@ class ScriptOptionArgsTest(unittest.TestCase):
         self.assertEqual(result.returncode, 2, result.stderr)
         self.assertIn("Missing argument for --sdk.", result.stderr)
         self.assertNotIn("unbound variable", result.stderr)
+
+    def test_package_sh_rejects_unknown_or_extra_arguments(self) -> None:
+        for args, expected in (
+            (("1.0.0", "--reqiure-all"), "Unexpected argument: --reqiure-all"),
+            (("1.0.0", "--bogus"), "Unexpected argument: --bogus"),
+            (("1.0.0", ""), "Unexpected argument: "),
+            (("1.0.0", "--require-all", "extra"), "Unexpected argument: extra"),
+        ):
+            with self.subTest(args=args):
+                result = subprocess.run(
+                    [BASH, str(PACKAGE_SCRIPT), *args],
+                    capture_output=True,
+                    text=True,
+                )
+                self.assertEqual(result.returncode, 2, result.stderr)
+                self.assertIn(expected, result.stderr)
+                self.assertNotIn("Not built:", result.stderr)
+                self.assertNotIn("No libraries", result.stderr)
 
 
 if __name__ == "__main__":

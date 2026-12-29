@@ -19,8 +19,17 @@ set -euo pipefail
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 VERSION="${1:-}"
 REQUIRE_ALL=0
-[[ "${2:-}" == "--require-all" ]] && REQUIRE_ALL=1
 if [[ -z "$VERSION" || "$VERSION" == -* ]]; then
+	sed -n '6,15p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2
+	exit 2
+fi
+shift
+if [[ "${1:-}" == "--require-all" ]]; then
+	REQUIRE_ALL=1
+	shift
+fi
+if [[ $# -gt 0 ]]; then
+	printf 'Unexpected argument: %s\n' "$1" >&2
 	sed -n '6,15p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2
 	exit 2
 fi

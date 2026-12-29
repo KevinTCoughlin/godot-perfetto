@@ -439,6 +439,45 @@ class RecordAndroidDurationTest(unittest.TestCase):
                 f"must not restart app when perfetto already exited: {calls}",
             )
 
+    def test_failed_launch_says_so(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            work = Path(tmp)
+            out = work / "trace.perfetto-trace"
+            call_log = work / "adb_calls.log"
+            stub_adb = work / "no_such_package_adb.sh"
+            # What monkey does for a package that is not installed.
+            stub_adb.write_text(
+                "#!/usr/bin/env bash\n"
+                "set -euo pipefail\n"
+                'echo "$*" >>"$CALL_LOG"\n'
+                'case "${1:-}" in\n'
+                '  get-serialno) echo "fake-device" ;;\n'
+                "  shell)\n"
+                '    case "${2:-}" in\n'
+                "      perfetto) cat >/dev/null; exec sleep 30 ;;\n"
+                '      monkey) echo "** No activities found to run, monkey aborted."; exit 252 ;;\n'
+                "    esac\n"
+                "    ;;\n"
+                "esac\n"
+                "exit 0\n",
+                newline="\n",
+            )
+            stub_adb.chmod(0o755)
+            env = os.environ.copy()
+            env["ADB"] = str(stub_adb)
+            env["CALL_LOG"] = str(call_log)
+            result = subprocess.run(
+                [BASH, str(SCRIPT), "-o", str(out), "-t", "30", "-p", "com.example.typo"],
+                capture_output=True,
+                text=True,
+                env=env,
+            )
+            self.assertEqual(result.returncode, 1, result.stderr)
+            self.assertIn("Could not start com.example.typo", result.stderr)
+            self.assertIn("No activities found to run", result.stderr)
+            self.assertFalse(out.exists(), "no trace should be written")
+            self.assertIn("shell rm -f", call_log.read_text(), "the device's trace file should be removed")
+
 
 if __name__ == "__main__":
     unittest.main()

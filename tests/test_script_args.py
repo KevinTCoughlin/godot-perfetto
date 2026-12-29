@@ -5,6 +5,7 @@
 import os
 import shutil
 import subprocess
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -27,6 +28,18 @@ class ScriptOptionArgsTest(unittest.TestCase):
                 self.assertEqual(result.returncode, 2, result.stderr)
                 self.assertIn(f"Missing argument for {flag}.", result.stderr)
                 self.assertNotIn("unbound variable", result.stderr)
+
+    def test_build_sh_reports_missing_android_ndk_directory(self) -> None:
+        with tempfile.TemporaryDirectory() as sdk:
+            env = dict(os.environ, ANDROID_HOME=sdk, ANDROID_NDK_HOME="")
+            result = subprocess.run(
+                [BASH, str(BUILD_SCRIPT), "--android"],
+                capture_output=True,
+                text=True,
+                env=env,
+            )
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn("No Android NDK found. Set ANDROID_NDK_HOME.", result.stderr)
 
     def test_fuzz_sh_rejects_missing_sdk_argument(self) -> None:
         result = subprocess.run(

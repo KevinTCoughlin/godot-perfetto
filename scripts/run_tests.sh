@@ -140,6 +140,8 @@ echo "== more tracks than a thread may describe before it starts over"
 "$GODOT_BIN" --headless --path "$REPO_ROOT" --script res://tests/tracks_game.gd 2>&1 | tee "$WORK/tracks.log"
 grep -q "^tracks test: ok" "$WORK/tracks.log"
 "$PYTHON" "$REPO_ROOT/tests/expect.py" "$TOOLS/trace_processor_shell" "$USER_DIR/tracks.perfetto-trace" --tracks
+"$PYTHON" "$REPO_ROOT/tests/expect.py" "$TOOLS/trace_processor_shell" "$USER_DIR/tracks_handed_over.perfetto-trace" \
+	--tracks-handed-over
 
 echo "== a full disk fails the stop"
 # A 64 KiB tmpfs: in a user namespace of its own where the kernel allows

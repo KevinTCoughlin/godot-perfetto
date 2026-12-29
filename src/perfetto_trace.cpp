@@ -422,7 +422,7 @@ void shutdown_tracing() {
 			TRACE_EVENT_END(m_category, named_track(dynamic(gp_track), m_id), \
 					[&m_args](perfetto::EventContext p_ctx) { add_annotations(p_ctx, m_args); }); \
 		} \
-		after_event(); \
+		after_track_event(); \
 	} while (false)
 
 #define GP_COUNTER(m_category, m_name, m_value, m_unit) \

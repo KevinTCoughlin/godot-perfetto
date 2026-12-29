@@ -1,0 +1,42 @@
+# SPDX-FileCopyrightText: 2026 Kevin Coughlin
+#
+# SPDX-License-Identifier: MIT
+
+import os
+import shutil
+import subprocess
+import unittest
+from pathlib import Path
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+BUILD_SCRIPT = REPO_ROOT / "scripts" / "build.sh"
+FUZZ_SCRIPT = REPO_ROOT / "scripts" / "fuzz.sh"
+BASH = "/bin/bash" if os.path.exists("/bin/bash") else (shutil.which("bash") or "bash")
+
+
+class ScriptOptionArgsTest(unittest.TestCase):
+    def test_build_sh_rejects_missing_option_arguments(self) -> None:
+        for flag in ("-t", "--target", "-j", "--jobs", "--godot-cpp", "--sdk"):
+            with self.subTest(flag=flag):
+                result = subprocess.run(
+                    [BASH, str(BUILD_SCRIPT), flag],
+                    capture_output=True,
+                    text=True,
+                )
+                self.assertEqual(result.returncode, 2, result.stderr)
+                self.assertIn(f"Missing argument for {flag}.", result.stderr)
+                self.assertNotIn("unbound variable", result.stderr)
+
+    def test_fuzz_sh_rejects_missing_sdk_argument(self) -> None:
+        result = subprocess.run(
+            [BASH, str(FUZZ_SCRIPT), "--sdk"],
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn("Missing argument for --sdk.", result.stderr)
+        self.assertNotIn("unbound variable", result.stderr)
+
+
+if __name__ == "__main__":
+    unittest.main()

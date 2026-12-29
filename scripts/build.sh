@@ -132,7 +132,8 @@ if [[ -n "$ANDROID_ABI" ]]; then
 	NDK="${ANDROID_NDK_HOME:-}"
 	if [[ -z "$NDK" ]]; then
 		SDK_ROOT="${ANDROID_HOME:-$HOME/Android/Sdk}"
-		NDK="$(find "$SDK_ROOT/ndk" -mindepth 1 -maxdepth 1 -type d 2>/dev/null | sort -V | tail -1)"
+		# A missing SDK or ndk directory should reach the diagnostic below.
+		NDK="$(find "$SDK_ROOT/ndk" -mindepth 1 -maxdepth 1 -type d 2>/dev/null | sort -V | tail -1)" || NDK=""
 	fi
 	if [[ -z "$NDK" || ! -f "$NDK/build/cmake/android.toolchain.cmake" ]]; then
 		echo "No Android NDK found. Set ANDROID_NDK_HOME." >&2

@@ -23,7 +23,12 @@ SDK_PATH=""
 TARGET="track_event_fuzz"
 while [[ $# -gt 0 ]]; do
 	case "$1" in
-		--sdk) SDK_PATH="$2"; shift 2 ;;
+		--sdk)
+			if [[ $# -lt 2 ]]; then
+				echo "Missing argument for $1." >&2
+				exit 2
+			fi
+			SDK_PATH="$2"; shift 2 ;;
 		--) shift; break ;;
 		-h|--help) sed -n '5,17p' "$0"; exit 0 ;;
 		*) TARGET="$1"; shift ;;

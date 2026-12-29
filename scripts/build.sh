@@ -45,15 +45,23 @@ Writes addons/perfetto_trace/bin/libperfetto_trace.<platform>.<target>.<arch>.<s
 EOF
 }
 
+require_arg() {
+	if [[ $# -lt 2 ]]; then
+		echo "Missing argument for $1." >&2
+		usage >&2
+		exit 2
+	fi
+}
+
 while [[ $# -gt 0 ]]; do
 	case "$1" in
-		-t|--target) TARGET="$2"; shift 2 ;;
+		-t|--target) require_arg "$@"; TARGET="$2"; shift 2 ;;
 		--android)
 			if [[ $# -gt 1 && "$2" != -* ]]; then ANDROID_ABI="$2"; shift 2; else ANDROID_ABI="arm64-v8a"; shift; fi ;;
 		--ios) IOS=1; shift ;;
-		-j|--jobs) JOBS="$2"; shift 2 ;;
-		--godot-cpp) GODOT_CPP_PATH="$2"; shift 2 ;;
-		--sdk) SDK_PATH="$2"; shift 2 ;;
+		-j|--jobs) require_arg "$@"; JOBS="$2"; shift 2 ;;
+		--godot-cpp) require_arg "$@"; GODOT_CPP_PATH="$2"; shift 2 ;;
+		--sdk) require_arg "$@"; SDK_PATH="$2"; shift 2 ;;
 		--werror) WERROR=1; shift ;;
 		--clean) CLEAN=1; shift ;;
 		-h|--help) usage; exit 0 ;;

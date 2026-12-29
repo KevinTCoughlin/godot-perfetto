@@ -168,7 +168,11 @@ if [[ -n "$PACKAGE" ]]; then
 	sleep 1
 	if kill -0 "$RECORDER" 2>/dev/null; then
 		"$ADB" shell am force-stop "$PACKAGE"
-		"$ADB" shell monkey -p "$PACKAGE" -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1
+		# monkey is chatty when it works; what it says matters when it does not.
+		if ! LAUNCH_LOG="$("$ADB" shell monkey -p "$PACKAGE" -c android.intent.category.LAUNCHER 1 2>&1)"; then
+			printf 'Could not start %s: is it installed on the device?\n%s\n' "$PACKAGE" "$LAUNCH_LOG" >&2
+			exit 1
+		fi
 	fi
 fi
 wait "$RECORDER"

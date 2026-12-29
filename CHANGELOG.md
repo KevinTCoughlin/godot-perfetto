@@ -5,6 +5,11 @@ before 1.0 a minor version may change the API.
 
 ## Unreleased
 
+- A thread that only ends slices begun on another (`end_on()` for requests a
+  worker finishes, each with its own `id`) was left out of the limit on how
+  many tracks a thread remembers, so in a system recording that never clears
+  incremental state each such end was slower than the last. An end describes
+  its track to the trace as a begin does; it now counts towards the limit.
 - After the SDK dropped packets (a burst that outran its 256 KiB shared
   memory, as the stress test's odd input can), later events on that thread
   stayed unreadable until the session next cleared incremental state, up to

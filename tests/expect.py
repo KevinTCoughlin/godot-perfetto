@@ -7,7 +7,8 @@ tests/run_tests.gd.
 
     expect.py TRACE_PROCESSOR_SHELL TRACE [--process NAME | --system | --only NAME:CATEGORY... |
               --wrapped NAME:CATEGORY... | --has NAME:CATEGORY... counter:NAME... unit:NAME=UNIT... |
-              --encoding | --restart N | --filled | --filled-all | --tracks]
+              --encoding | --restart N | --filled | --filled-all | --tracks |
+              --tracks-handed-over]
 
 Exit status 1, with what differed, unless the trace holds exactly the test's
 events: the slices and their nesting, the worker thread's slice on a thread of
@@ -164,6 +165,8 @@ COUNTER_TRACKS = 1500
 # A thread may describe 1024 tracks (checked every 64 events) before it
 # starts over: at least this many times in TRACK_EVENTS + COUNTER_TRACKS.
 TRACK_RESETS = 5
+# The same for a thread with only the TRACK_EVENTS begins, or only the ends.
+HANDED_OVER_RESETS = 4
 SEQ_INCREMENTAL_STATE_CLEARED = 1
 
 
@@ -325,6 +328,19 @@ def main() -> int:
         most = max(incremental_resets(trace).values(), default=0)
         check(f"a sequence started over at least {TRACK_RESETS} times", most >= TRACK_RESETS, True)
         return finish(f"trace ok: {TRACK_EVENTS} track slices, {COUNTER_TRACKS} counters, {most} resets")
+
+    if option == "--tracks-handed-over":
+        # Begun on one thread and ended on another: both described every
+        # track, so both started over.
+        row = query(shell, trace, TRACKS)[0]
+        check("fetch slices", int(row["fetches"]), TRACK_EVENTS)
+        resets = sorted(incremental_resets(trace).values(), reverse=True)
+        check(
+            f"two sequences started over at least {HANDED_OVER_RESETS} times (resets: {resets})",
+            sum(count >= HANDED_OVER_RESETS for count in resets),
+            2,
+        )
+        return finish(f"trace ok: {TRACK_EVENTS} track slices ended on another thread, {resets} resets")
 
     if option == "--only":
         # A recording of chosen categories, or one written at quit: exactly

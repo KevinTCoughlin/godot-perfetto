@@ -155,7 +155,7 @@ class RecordAndroidDurationTest(unittest.TestCase):
             self.assertEqual(active_durations, ["duration_ms: 5000"])
             self.assertIn("# duration_ms: 99999", sent_cfg.read_text())
 
-    def test_failed_pull_removes_remote_and_does_not_clobber_output(self) -> None:
+    def test_failed_or_empty_pull_removes_remote_and_does_not_clobber_output(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             work = Path(tmp)
             out = work / "existing.perfetto-trace"
@@ -172,6 +172,7 @@ class RecordAndroidDurationTest(unittest.TestCase):
                 '    if [[ "${2:-}" == "rm" ]]; then echo "$4" >>"$RM_LOG"; exit 0; fi\n'
                 "    ;;\n"
                 "  exec-out)\n"
+                '    if [[ "$PULL_MODE" == "empty" ]]; then exit 0; fi\n'
                 '    printf "partial"\n'
                 "    exit 1\n"
                 "    ;;\n"
@@ -182,17 +183,23 @@ class RecordAndroidDurationTest(unittest.TestCase):
             env = os.environ.copy()
             env["ADB"] = str(failing_adb)
             env["RM_LOG"] = str(rm_log)
-            result = subprocess.run(
-                [BASH, str(SCRIPT), "-o", str(out), "-t", "2"],
-                capture_output=True,
-                text=True,
-                env=env,
-            )
-            self.assertNotEqual(result.returncode, 0)
-            self.assertEqual(out.read_bytes(), b"previous-good-trace")
-            self.assertEqual(list(work.glob("existing.perfetto-trace.tmp.*")), [])
-            self.assertTrue(rm_log.exists(), "remote trace must be removed on pull failure")
-            self.assertIn("/data/misc/perfetto-traces/godot-perfetto-", rm_log.read_text())
+            for mode in ("partial", "empty"):
+                with self.subTest(mode=mode):
+                    env["PULL_MODE"] = mode
+                    rm_log.unlink(missing_ok=True)
+                    result = subprocess.run(
+                        [BASH, str(SCRIPT), "-o", str(out), "-t", "2"],
+                        capture_output=True,
+                        text=True,
+                        env=env,
+                    )
+                    self.assertNotEqual(result.returncode, 0, result.stdout)
+                    if mode == "empty":
+                        self.assertIn("Downloaded trace is empty", result.stderr)
+                    self.assertEqual(out.read_bytes(), b"previous-good-trace")
+                    self.assertEqual(list(work.glob("existing.perfetto-trace.tmp.*")), [])
+                    self.assertTrue(rm_log.exists(), "remote trace must be removed on pull failure")
+                    self.assertIn("/data/misc/perfetto-traces/godot-perfetto-", rm_log.read_text())
 
     def test_failed_get_serialno_aborts_before_recording_or_cleanup(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

@@ -180,6 +180,10 @@ RECORDER=""
 
 OUT_TMP="${OUT}.tmp.$$"
 "$ADB" exec-out cat "$REMOTE" >"$OUT_TMP"
+if [[ ! -s "$OUT_TMP" ]]; then
+	echo "Downloaded trace is empty; not writing $OUT." >&2
+	exit 1
+fi
 mv -f -- "$OUT_TMP" "$OUT"
 OUT_TMP=""
 "$ADB" shell rm -f "$REMOTE"

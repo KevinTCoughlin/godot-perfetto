@@ -6,6 +6,7 @@ import hashlib
 import os
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 import zipfile
@@ -82,9 +83,14 @@ class ScriptOptionArgsTest(unittest.TestCase):
                 'touch "$CURL_MARKER"\n'
                 "exit 99\n",
                 encoding="utf-8",
+                newline="\n",
             )
             fake_curl.chmod(0o755)
-            env = dict(os.environ, PATH=f"{work}:{os.environ['PATH']}", CURL_MARKER=str(marker))
+            env = dict(
+                os.environ,
+                PATH=f"{work}{os.pathsep}{os.environ['PATH']}",
+                CURL_MARKER=str(marker),
+            )
             for bad_tag in ("../../evil-rc1", "foo/bar-stable", "4.8-dev1?x=1", "4.8-dev1#frag"):
                 with self.subTest(bad_tag=bad_tag):
                     marker.unlink(missing_ok=True)
@@ -125,12 +131,51 @@ class ScriptOptionArgsTest(unittest.TestCase):
                 '  *) echo "unexpected curl url: $url" >&2; exit 22 ;;\n'
                 "esac\n",
                 encoding="utf-8",
+                newline="\n",
             )
             fake_curl.chmod(0o755)
+            real_unzip = shutil.which("unzip") or ""
+            fake_unzip = work / "unzip"
+            fake_unzip.write_text(
+                "#!/usr/bin/env bash\n"
+                "set -euo pipefail\n"
+                'if [[ -n "${UNZIP+x}" || -n "${UNZIPOPT+x}" ]]; then\n'
+                '  echo "Info-ZIP env var leaked to unzip" >&2\n'
+                "  exit 97\n"
+                "fi\n"
+                'if [[ -n "${REAL_UNZIP:-}" ]]; then\n'
+                '  exec "$REAL_UNZIP" "$@"\n'
+                "fi\n"
+                'dest="."\n'
+                'zip=""\n'
+                'while [[ $# -gt 0 ]]; do\n'
+                '  case "$1" in\n'
+                "    -q) shift ;;\n"
+                '    -d) dest="$2"; shift 2 ;;\n'
+                '    *) zip="$1"; shift ;;\n'
+                "  esac\n"
+                "done\n"
+                "if command -v cygpath >/dev/null 2>&1; then\n"
+                '  zip="$(cygpath -w "$zip")"\n'
+                '  dest="$(cygpath -w "$dest")"\n'
+                "fi\n"
+                '"$TEST_PYTHON" -c '
+                "'import sys, zipfile; zf = zipfile.ZipFile(sys.argv[1]); zf.extractall(sys.argv[2]); zf.close()' "
+                '"$zip" "$dest"\n',
+                encoding="utf-8",
+                newline="\n",
+            )
+            fake_unzip.chmod(0o755)
             for var, val in (("UNZIP", "-Z"), ("UNZIPOPT", "-l")):
                 with self.subTest(env_var=var):
                     dest = work / f"godot-{var}"
-                    env = dict(os.environ, PATH=f"{work}:{os.environ['PATH']}", **{var: val})
+                    env = dict(
+                        os.environ,
+                        PATH=f"{work}{os.pathsep}{os.environ['PATH']}",
+                        REAL_UNZIP=real_unzip,
+                        TEST_PYTHON=sys.executable,
+                        **{var: val},
+                    )
                     result = subprocess.run(
                         [BASH, str(INSTALL_GODOT_SCRIPT), "4.8", str(dest), "x86_64"],
                         capture_output=True,
@@ -166,9 +211,10 @@ class ScriptOptionArgsTest(unittest.TestCase):
                 '  *) echo "unexpected curl url: $url" >&2; exit 22 ;;\n'
                 "esac\n",
                 encoding="utf-8",
+                newline="\n",
             )
             fake_curl.chmod(0o755)
-            env = dict(os.environ, PATH=f"{work}:{os.environ['PATH']}")
+            env = dict(os.environ, PATH=f"{work}{os.pathsep}{os.environ['PATH']}")
             result = subprocess.run(
                 [BASH, str(INSTALL_GODOT_SCRIPT), "4.8", str(work / "godot"), "x86_64"],
                 capture_output=True,

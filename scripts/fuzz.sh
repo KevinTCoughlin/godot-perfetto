@@ -21,17 +21,24 @@ set -euo pipefail
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 SDK_PATH=""
 TARGET="track_event_fuzz"
+TARGET_SET=0
 while [[ $# -gt 0 ]]; do
 	case "$1" in
 		--sdk)
-			if [[ $# -lt 2 ]]; then
+			if [[ $# -lt 2 || -z "$2" || "$2" == --* || "$2" == -h ]]; then
 				echo "Missing argument for $1." >&2
 				exit 2
 			fi
 			SDK_PATH="$2"; shift 2 ;;
 		--) shift; break ;;
 		-h|--help) sed -n '5,17p' "$0"; exit 0 ;;
-		*) TARGET="$1"; shift ;;
+		-*) echo "Unknown option: $1" >&2; exit 2 ;;
+		*)
+			if [[ "$TARGET_SET" -eq 1 ]]; then
+				printf 'Unexpected argument: %s\n' "$1" >&2
+				exit 2
+			fi
+			TARGET="$1"; TARGET_SET=1; shift ;;
 	esac
 done
 SOURCE="$REPO_ROOT/tests/fuzz/$TARGET.cpp"
@@ -64,6 +71,7 @@ if [[ -z "$SDK_PATH" ]]; then
 			rm -f "$zip"
 			exit 1
 		fi
+		unset UNZIP UNZIPOPT
 		unzip -q -o "$zip" -d "$SDK_PATH"
 		rm -f "$zip"
 	fi

@@ -46,7 +46,7 @@ EOF
 }
 
 require_arg() {
-	if [[ $# -lt 2 ]]; then
+	if [[ $# -lt 2 || -z "$2" || "$2" == --* || "$2" == -h ]]; then
 		echo "Missing argument for $1." >&2
 		usage >&2
 		exit 2
@@ -57,7 +57,14 @@ while [[ $# -gt 0 ]]; do
 	case "$1" in
 		-t|--target) require_arg "$@"; TARGET="$2"; shift 2 ;;
 		--android)
-			if [[ $# -gt 1 && "$2" != -* ]]; then ANDROID_ABI="$2"; shift 2; else ANDROID_ABI="arm64-v8a"; shift; fi ;;
+			if [[ $# -gt 1 && -z "$2" ]]; then
+				echo "Unsupported Android ABI ''." >&2
+				exit 2
+			elif [[ $# -gt 1 && "$2" != -* ]]; then
+				ANDROID_ABI="$2"; shift 2
+			else
+				ANDROID_ABI="arm64-v8a"; shift
+			fi ;;
 		--ios) IOS=1; shift ;;
 		-j|--jobs) require_arg "$@"; JOBS="$2"; shift 2 ;;
 		--godot-cpp) require_arg "$@"; GODOT_CPP_PATH="$2"; shift 2 ;;

@@ -179,6 +179,62 @@ class ScriptOptionArgsTest(unittest.TestCase):
             self.assertIn("no entry", result.stderr)
             self.assertFalse((work / "godot").exists())
 
+    def test_build_sh_rejects_empty_option_values_and_empty_android_abi(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            stub_cmake = Path(tmp) / "cmake"
+            stub_cmake.write_text("#!/bin/sh\necho cmake-called >&2\nexit 98\n", encoding="utf-8")
+            stub_cmake.chmod(0o755)
+            env = dict(os.environ, PATH=f"{tmp}:{os.environ['PATH']}")
+            for flag in ("-t", "--target", "-j", "--jobs", "--godot-cpp", "--sdk"):
+                for bad in ("", "--werror", "-h"):
+                    with self.subTest(flag=flag, bad=bad):
+                        result = subprocess.run(
+                            [BASH, str(BUILD_SCRIPT), flag, bad],
+                            capture_output=True,
+                            text=True,
+                            env=env,
+                        )
+                        self.assertEqual(result.returncode, 2, result.stderr)
+                        self.assertIn(f"Missing argument for {flag}.", result.stderr)
+            result = subprocess.run(
+                [BASH, str(BUILD_SCRIPT), "--android", ""],
+                capture_output=True,
+                text=True,
+                env=env,
+            )
+            self.assertEqual(result.returncode, 2, result.stderr)
+            self.assertIn("Unsupported Android ABI ''.", result.stderr)
+
+    def test_fuzz_sh_rejects_empty_sdk_flag_sdk_and_extra_targets(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            stub_curl = Path(tmp) / "curl"
+            stub_curl.write_text("#!/bin/sh\necho curl-called >&2\nexit 99\n", encoding="utf-8")
+            stub_curl.chmod(0o755)
+            env = dict(os.environ, PATH=f"{tmp}:{os.environ['PATH']}")
+            for bad in ("", "--help", "-h"):
+                with self.subTest(sdk=bad):
+                    result = subprocess.run(
+                        [BASH, str(FUZZ_SCRIPT), "--sdk", bad],
+                        capture_output=True,
+                        text=True,
+                        env=env,
+                    )
+                    self.assertEqual(result.returncode, 2, result.stderr)
+                    self.assertIn("Missing argument for --sdk.", result.stderr)
+            for bad_args, expected in (
+                (("track_event_fuzz", "extra_target"), "Unexpected argument: extra_target"),
+                (("--bogus",), "Unknown option: --bogus"),
+            ):
+                with self.subTest(args=bad_args):
+                    result = subprocess.run(
+                        [BASH, str(FUZZ_SCRIPT), *bad_args],
+                        capture_output=True,
+                        text=True,
+                        env=env,
+                    )
+                    self.assertEqual(result.returncode, 2, result.stderr)
+                    self.assertIn(expected, result.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()
